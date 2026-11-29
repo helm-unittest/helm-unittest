@@ -86,32 +86,53 @@ dist: ## Build distribution packages
 	mkdir -p $(DIST)
 
 	CGO_ENABLED=0 GOOS=linux GOARCH=ppc64le go build -o untt-linux-ppc64le -ldflags $(LDFLAGS) ./cmd/helm-unittest
-	tar -zcvf $(DIST)/helm-unittest-linux-ppc64le-$(VERSION).tgz untt-linux-ppc64le README.md LICENSE plugin.yaml
-	mv untt-linux-ppc64le $(BUILD)/
+	rm -rf $(BUILD)/pkg-linux-ppc64le && mkdir -p $(BUILD)/pkg-linux-ppc64le/helm-unittest-linux-ppc64le
+	cp untt-linux-ppc64le README.md LICENSE plugin.yaml install-binary.sh install-binary.ps1 $(BUILD)/pkg-linux-ppc64le/helm-unittest-linux-ppc64le/
+	tar -zcvf $(DIST)/helm-unittest-linux-ppc64le-$(VERSION).tgz -C $(BUILD)/pkg-linux-ppc64le helm-unittest-linux-ppc64le
+	rm -rf $(BUILD)/pkg-linux-ppc64le
+	rm -f untt-linux-ppc64le
 
 	CGO_ENABLED=0 GOOS=linux GOARCH=s390x go build -o untt-linux-s390x -ldflags $(LDFLAGS) ./cmd/helm-unittest
-	tar -zcvf $(DIST)/helm-unittest-linux-s390x-$(VERSION).tgz untt-linux-s390x README.md LICENSE plugin.yaml
-	mv untt-linux-s390x $(BUILD)/
+	rm -rf $(BUILD)/pkg-linux-s390x && mkdir -p $(BUILD)/pkg-linux-s390x/helm-unittest-linux-s390x
+	cp untt-linux-s390x README.md LICENSE plugin.yaml install-binary.sh install-binary.ps1 $(BUILD)/pkg-linux-s390x/helm-unittest-linux-s390x/
+	tar -zcvf $(DIST)/helm-unittest-linux-s390x-$(VERSION).tgz -C $(BUILD)/pkg-linux-s390x helm-unittest-linux-s390x
+	rm -rf $(BUILD)/pkg-linux-s390x
+	rm -f untt-linux-s390x
 
 	CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -o untt-linux-arm64 -ldflags $(LDFLAGS) ./cmd/helm-unittest
-	tar -zcvf $(DIST)/helm-unittest-linux-arm64-$(VERSION).tgz untt-linux-arm64 README.md LICENSE plugin.yaml
-	mv untt-linux-arm64 $(BUILD)/
+	rm -rf $(BUILD)/pkg-linux-arm64 && mkdir -p $(BUILD)/pkg-linux-arm64/helm-unittest-linux-arm64
+	cp untt-linux-arm64 README.md LICENSE plugin.yaml install-binary.sh install-binary.ps1 $(BUILD)/pkg-linux-arm64/helm-unittest-linux-arm64/
+	tar -zcvf $(DIST)/helm-unittest-linux-arm64-$(VERSION).tgz -C $(BUILD)/pkg-linux-arm64 helm-unittest-linux-arm64
+	rm -rf $(BUILD)/pkg-linux-arm64
+	rm -f untt-linux-arm64
 
 	CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -o untt-linux-amd64 -ldflags $(LDFLAGS) ./cmd/helm-unittest
-	tar -zcvf $(DIST)/helm-unittest-linux-amd64-$(VERSION).tgz untt-linux-amd64 README.md LICENSE plugin.yaml
-	mv untt-linux-amd64 $(BUILD)/
+	rm -rf $(BUILD)/pkg-linux-amd64 && mkdir -p $(BUILD)/pkg-linux-amd64/helm-unittest-linux-amd64
+	cp untt-linux-amd64 README.md LICENSE plugin.yaml install-binary.sh install-binary.ps1 $(BUILD)/pkg-linux-amd64/helm-unittest-linux-amd64/
+	tar -zcvf $(DIST)/helm-unittest-linux-amd64-$(VERSION).tgz -C $(BUILD)/pkg-linux-amd64 helm-unittest-linux-amd64
+	rm -rf $(BUILD)/pkg-linux-amd64
+	rm -f untt-linux-amd64
 
 	CGO_ENABLED=0 GOOS=darwin GOARCH=amd64 go build -o untt-macos-amd64 -ldflags $(LDFLAGS) ./cmd/helm-unittest
-	tar -zcvf $(DIST)/helm-unittest-macos-amd64-$(VERSION).tgz untt-macos-amd64 README.md LICENSE plugin.yaml
-	mv untt-macos-amd64 $(BUILD)/
+	rm -rf $(BUILD)/pkg-macos-amd64 && mkdir -p $(BUILD)/pkg-macos-amd64/helm-unittest-macos-amd64
+	cp untt-macos-amd64 README.md LICENSE plugin.yaml install-binary.sh install-binary.ps1 $(BUILD)/pkg-macos-amd64/helm-unittest-macos-amd64/
+	tar -zcvf $(DIST)/helm-unittest-macos-amd64-$(VERSION).tgz -C $(BUILD)/pkg-macos-amd64 helm-unittest-macos-amd64
+	rm -rf $(BUILD)/pkg-macos-amd64
+	rm -f untt-macos-amd64
 
 	CGO_ENABLED=0 GOOS=darwin GOARCH=arm64 go build -o untt-macos-arm64 -ldflags $(LDFLAGS) ./cmd/helm-unittest
-	tar -zcvf $(DIST)/helm-unittest-macos-arm64-$(VERSION).tgz untt-macos-arm64 README.md LICENSE plugin.yaml
-	mv untt-macos-arm64 $(BUILD)/
+	rm -rf $(BUILD)/pkg-macos-arm64 && mkdir -p $(BUILD)/pkg-macos-arm64/helm-unittest-macos-arm64
+	cp untt-macos-arm64 README.md LICENSE plugin.yaml install-binary.sh install-binary.ps1 $(BUILD)/pkg-macos-arm64/helm-unittest-macos-arm64/
+	tar -zcvf $(DIST)/helm-unittest-macos-arm64-$(VERSION).tgz -C $(BUILD)/pkg-macos-arm64 helm-unittest-macos-arm64
+	rm -rf $(BUILD)/pkg-macos-arm64
+	rm -f untt-macos-arm64
 
 	CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -o untt-windows-amd64.exe -ldflags $(LDFLAGS) ./cmd/helm-unittest
-	tar -zcvf $(DIST)/helm-unittest-windows-amd64-$(VERSION).tgz untt-windows-amd64.exe README.md LICENSE plugin.yaml
-	mv untt-windows-amd64.exe $(BUILD)/
+	rm -rf $(BUILD)/pkg-windows-amd64 && mkdir -p $(BUILD)/pkg-windows-amd64/helm-unittest-windows-amd64
+	cp untt-windows-amd64.exe README.md LICENSE plugin.yaml install-binary.sh install-binary.ps1 $(BUILD)/pkg-windows-amd64/helm-unittest-windows-amd64/
+	tar -zcvf $(DIST)/helm-unittest-windows-amd64-$(VERSION).tgz -C $(BUILD)/pkg-windows-amd64 helm-unittest-windows-amd64
+	rm -rf $(BUILD)/pkg-windows-amd64
+	rm -f untt-windows-amd64.exe
 
 	shasum -a 256 -b $(DIST)/* > $(DIST)/helm-unittest-checksum.sha
 

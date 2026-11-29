@@ -150,7 +150,12 @@ install_file() {
     echo No Checksum validated.
   fi
   echo "Preparing to install into $HELM_PLUGIN_PATH"
-  tar xzf "$DOWNLOAD_FILE" -C "$HELM_PLUGIN_PATH"
+  # Archives may contain a top-level directory (needed by 'helm plugin install <tgz>'); strip it.
+  if tar tzf "$DOWNLOAD_FILE" | head -n 1 | grep -q '/$'; then
+    tar xzf "$DOWNLOAD_FILE" --strip-components=1 -C "$HELM_PLUGIN_PATH"
+  else
+    tar xzf "$DOWNLOAD_FILE" -C "$HELM_PLUGIN_PATH"
+  fi
   rm -rf "/tmp/_dist"
   echo "$PROJECT_NAME installed into $HELM_PLUGIN_PATH"
 }

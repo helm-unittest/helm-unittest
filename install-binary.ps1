@@ -167,7 +167,11 @@ function Install-File {
     Push-Location $folderName
     & tar -xzf $fileName -C .
 
+    # Archives may contain a top-level directory (needed by 'helm plugin install <tgz>').
+    $inner = Get-ChildItem -Directory | Select-Object -First 1
+    if ($inner) { Push-Location $inner.FullName }
     Copy-Item -Path *.* -Exclude $fileName -Destination $HELM_PLUGIN_PATH -Force
+    if ($inner) { Pop-Location }
     Pop-Location
 
     Remove-Item "$env:TEMP\_dist" -Recurse -Force -ErrorAction SilentlyContinue
