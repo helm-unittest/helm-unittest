@@ -14,9 +14,7 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// Regression: a coverage-render failure must be logged at Warn or above,
-// since Debug-only logging hides it unless --debugPlugin is set.
-func TestV4RunnerCoverageRenderFailureLogsAtWarn(t *testing.T) {
+func TestV4RunnerCoverageRenderWarnings(t *testing.T) {
 	t.Setenv("GOTMPDIR", ".")
 	chartDir := t.TempDir()
 	writeFile := func(rel, content string) {
@@ -26,8 +24,41 @@ func TestV4RunnerCoverageRenderFailureLogsAtWarn(t *testing.T) {
 	}
 	writeFile("Chart.yaml", "apiVersion: v2\nname: coverage-render-failure\nversion: 0.1.0\n")
 	writeFile("values.yaml", "{}\n")
-	writeFile("templates/cm.yaml", "apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: {{ required \"boom\" nil }}\n")
-	writeFile("tests/cm_test.yaml", "suite: cm\ntemplates:\n  - templates/cm.yaml\ntests:\n  - it: fails\n    asserts:\n      - failedTemplate: {}\n")
+	writeFile("values.schema.json", `{"type":"object","properties":{"name":{"type":"string"}}}`)
+	writeFile("templates/cm.yaml", `apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ default "name" .Values.name }}
+data:
+  {{ if .Values.checkCoverage }}
+  probe: {{ tpl "{{ if false }}{{ covprobe 0 }}{{ end }}" . }}
+  {{ end }}
+  value: {{ required "boom" .Values.value }}
+`)
+	writeFile("tests/cm_test.yaml", `suite: cm
+templates:
+  - templates/cm.yaml
+tests:
+  - it: matched guard
+    asserts:
+      - failedTemplate:
+          errorMessage: boom
+  - it: matched schema
+    set:
+      name: false
+    asserts:
+      - failedTemplate:
+          errorPattern: ".*name.*"
+  - it: different coverage error
+    set:
+      checkCoverage: true
+    asserts:
+      - failedTemplate: {}
+  - it: unexpected failure
+    asserts:
+      - isKind:
+          of: ConfigMap
+`)
 
 	logBuf := new(bytes.Buffer)
 	origOut, origLevel := log.StandardLogger().Out, log.GetLevel()
@@ -45,8 +76,10 @@ func TestV4RunnerCoverageRenderFailureLogsAtWarn(t *testing.T) {
 		WithSubChart: true,
 		TestFiles:    []string{"tests/*_test.yaml"},
 	}
-	runner.RunV4([]string{chartDir})
+	assert.False(t, runner.RunV4([]string{chartDir}))
 
-	assert.Contains(t, logBuf.String(), "coverage render failed",
-		"a coverage-render failure must be logged at Warn or above, not just Debug")
+	assert.NotContains(t, logBuf.String(), "matched guard")
+	assert.NotContains(t, logBuf.String(), "matched schema")
+	assert.Contains(t, logBuf.String(), "unexpected failure")
+	assert.Contains(t, logBuf.String(), "different coverage error")
 }
