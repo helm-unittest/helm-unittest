@@ -150,7 +150,7 @@ install_file() {
     echo No Checksum validated.
   fi
   echo "Preparing to install into $HELM_PLUGIN_PATH"
-  tar xzf "$DOWNLOAD_FILE" -C "$HELM_PLUGIN_PATH"
+  tar xzf "$DOWNLOAD_FILE" -C "$HELM_PLUGIN_PATH" "$BINARY_NAME"
   rm -rf "/tmp/_dist"
   echo "$PROJECT_NAME installed into $HELM_PLUGIN_PATH"
 }
@@ -167,10 +167,7 @@ fail_trap() {
 
 # test_version tests the installed client to make sure it is working.
 test_version() {
-  # To avoid to keep track of the Windows suffix,
-  # call the plugin assuming it is in the PATH
-  PATH=$PATH:$HELM_PLUGIN_PATH
-  untt-${OS}-${ARCH} -h
+  "$HELM_PLUGIN_PATH/$BINARY_NAME" -h
 }
 
 # Execution
@@ -181,8 +178,12 @@ set -e
 init_arch
 init_os
 verify_supported
-# If executables are already present, skip download and install
-if [ ! -f "$HELM_PLUGIN_PATH/untt-${OS}-${ARCH}" ]; then
+BINARY_NAME="untt-${OS}-${ARCH}"
+if [ "$OS" = "windows" ]; then
+  BINARY_NAME="$BINARY_NAME.exe"
+fi
+# If the executable is already present, skip download and install
+if [ ! -f "$HELM_PLUGIN_PATH/$BINARY_NAME" ]; then
   get_download_url
   download_file
   install_file
