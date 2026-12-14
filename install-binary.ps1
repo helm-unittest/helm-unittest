@@ -127,7 +127,7 @@ function Get-DownloadFile {
 
 # installFile verifies the SHA256 for the file, then unpacks and installs it.
 function Install-File {
-    param($FilePath, $ChecksumUrl)
+    param($FilePath, $ChecksumUrl, $BinaryName)
     
     $fileName = Split-Path $FilePath -Leaf
     $folderName = Split-Path $FilePath -Parent
@@ -164,11 +164,12 @@ function Install-File {
     
     Write-Host "Preparing to install into $HELM_PLUGIN_PATH"
 
-    Push-Location $folderName
-    & tar -xzf $fileName -C .
+    & tar -xzf $FilePath -C $folderName $BinaryName
+    if ($LASTEXITCODE -ne 0) {
+        throw "Failed to extract $BinaryName from $fileName"
+    }
 
-    Copy-Item -Path *.* -Exclude $fileName -Destination $HELM_PLUGIN_PATH -Force
-    Pop-Location
+    Copy-Item -LiteralPath (Join-Path $folderName $BinaryName) -Destination $HELM_PLUGIN_PATH -Force -ErrorAction Stop
 
     Remove-Item "$env:TEMP\_dist" -Recurse -Force -ErrorAction SilentlyContinue
     Write-Host "$PROJECT_NAME installed into $HELM_PLUGIN_PATH"    
@@ -197,12 +198,13 @@ try {
     $OS = Initialize-OS
     Test-SupportedPlatform -OS $OS -ARCH $ARCH
 
-    # If executables are already present, skip download and install
-    $existingUnitt = Join-Path $HELM_PLUGIN_PATH "untt-${OS}-${ARCH}.exe"
+    # If the executable is already present, skip download and install
+    $binaryName = "untt-${OS}-${ARCH}.exe"
+    $existingUnitt = Join-Path $HELM_PLUGIN_PATH $binaryName
     if (-not (Test-Path $existingUnitt)) {
         $urls = Get-DownloadURL -OS $OS -ARCH $ARCH
         $downloadedFile = Get-DownloadFile -DownloadUrl $urls.DownloadUrl
-        Install-File -FilePath $downloadedFile -ChecksumUrl $urls.ChecksumUrl
+        Install-File -FilePath $downloadedFile -ChecksumUrl $urls.ChecksumUrl -BinaryName $binaryName
     }
     Test-Version -OS $OS -ARCH $ARCH
     
