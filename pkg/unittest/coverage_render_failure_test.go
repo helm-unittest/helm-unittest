@@ -14,9 +14,24 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// Regression: a coverage-render failure must be logged at Warn or above,
-// since Debug-only logging hides it unless --debugPlugin is set.
-func TestV4RunnerCoverageRenderFailureLogsAtWarn(t *testing.T) {
+func TestV4RunnerCoverageRenderFailureLogging(t *testing.T) {
+	for _, tc := range []struct {
+		name        string
+		assertion   string
+		wantWarning bool
+	}{
+		{"expected failure", "errorMessage: boom", false},
+		{"mismatched failure", "errorMessage: different", true},
+		{"wildcard failure", "", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			testCoverageRenderFailureLogging(t, tc.assertion, tc.wantWarning)
+		})
+	}
+}
+
+func testCoverageRenderFailureLogging(t *testing.T, assertion string, wantWarning bool) {
+	t.Helper()
 	t.Setenv("GOTMPDIR", ".")
 	chartDir := t.TempDir()
 	writeFile := func(rel, content string) {
@@ -27,7 +42,7 @@ func TestV4RunnerCoverageRenderFailureLogsAtWarn(t *testing.T) {
 	writeFile("Chart.yaml", "apiVersion: v2\nname: coverage-render-failure\nversion: 0.1.0\n")
 	writeFile("values.yaml", "{}\n")
 	writeFile("templates/cm.yaml", "apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: {{ required \"boom\" nil }}\n")
-	writeFile("tests/cm_test.yaml", "suite: cm\ntemplates:\n  - templates/cm.yaml\ntests:\n  - it: fails\n    asserts:\n      - failedTemplate: {}\n")
+	writeFile("tests/cm_test.yaml", "suite: cm\ntemplates:\n  - templates/cm.yaml\ntests:\n  - it: fails\n    asserts:\n      - failedTemplate: {"+assertion+"}\n")
 
 	logBuf := new(bytes.Buffer)
 	origOut, origLevel := log.StandardLogger().Out, log.GetLevel()
@@ -45,8 +60,11 @@ func TestV4RunnerCoverageRenderFailureLogsAtWarn(t *testing.T) {
 		WithSubChart: true,
 		TestFiles:    []string{"tests/*_test.yaml"},
 	}
-	runner.RunV4([]string{chartDir})
+	assert.Equal(t, !wantWarning, runner.RunV4([]string{chartDir}), buffer.String())
 
-	assert.Contains(t, logBuf.String(), "coverage render failed",
-		"a coverage-render failure must be logged at Warn or above, not just Debug")
+	if wantWarning {
+		assert.Contains(t, logBuf.String(), "coverage render failed")
+	} else {
+		assert.NotContains(t, logBuf.String(), "coverage render failed")
+	}
 }
