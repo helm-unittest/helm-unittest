@@ -234,6 +234,7 @@ type TestSuite struct {
 	}
 	KubernetesProvider KubernetesFakeClientProvider `yaml:"kubernetesProvider"`
 	PostRendererConfig PostRendererConfig           `yaml:"postRenderer"`
+	Debug              bool                         `yaml:"debug"`
 
 	Tests []*TestJob
 	// where the test suite file located
@@ -523,6 +524,7 @@ func (s *TestSuite) runV4TestJob(
 		WithSkipSchemaValidation(s.skipSchemaValidation),
 		WithCoverageTracker(tracker),
 		WithSnapshotRecorder(recorder),
+		WithDebug(s.Debug),
 	))
 	return testJob.RunV4(&job)
 }

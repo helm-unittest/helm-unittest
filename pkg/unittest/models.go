@@ -20,6 +20,7 @@ type TestConfig struct {
 	includeCrds            bool
 	coverageTracker        *coverage.Tracker
 	snapshotRecorder       *snapshot.Recorder
+	debug                  bool
 }
 
 func NewTestConfig(chart *v2chart.Chart, cache *snapshot.Cache, options ...func(*TestConfig)) *TestConfig {
@@ -32,6 +33,7 @@ func NewTestConfig(chart *v2chart.Chart, cache *snapshot.Cache, options ...func(
 		isSkipSchemaValidation: false,
 		postRenderer:           PostRendererConfig{},
 		includeCrds:            false,
+		debug:                  false,
 	}
 	for _, option := range options {
 		option(config)
@@ -99,6 +101,14 @@ func WithIncludeCrds(includeCrds bool) LoadTestOptionsFunc {
 func WithSkipSchemaValidation(skip bool) LoadTestOptionsFunc {
 	return func(c *TestConfig) {
 		c.isSkipSchemaValidation = skip
+	}
+}
+
+// WithDebug enables printing of the rendered manifests for every test job in
+// the suite. Individual test jobs can opt in on their own via their debug field.
+func WithDebug(debug bool) LoadTestOptionsFunc {
+	return func(c *TestConfig) {
+		c.debug = debug
 	}
 }
 
