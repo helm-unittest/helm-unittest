@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -352,15 +353,25 @@ func (t *TestJob) RunV4(
 
 	// Coverage is a side activity: failures are logged, never fail the user's test.
 	if tracker := t.configOrDefault().coverageTracker; tracker != nil {
-		if covOutput, covErr := t.renderForCoverage([]byte(userValues), tracker); covErr != nil {
-			log.WithField(LOG_TEST_JOB, "coverage-render").Warnf("coverage render failed for job %q: %v", t.Name, covErr)
-		} else {
+		if covOutput, covErr := t.renderForCoverage([]byte(userValues), tracker); covErr == nil {
 			tracker.Absorb(covOutput)
+		} else if renderSucceed || !result.Passed || result.Skipped || !t.matchesRenderError(covErr, renderError, outputOfFiles) {
+			log.WithField(LOG_TEST_JOB, "coverage-render").Warnf("coverage render failed for job %q: %v", t.Name, covErr)
 		}
 	}
 
 	result.Duration = time.Since(startTestRun)
 	return result
+}
+
+// matchesRenderError compares a coverage failure with the primary render error
+// that the assertions validated. Instrumentation can change template positions.
+func (t *TestJob) matchesRenderError(covErr, renderErr error, outputOfFiles map[string]string) bool {
+	if renderErr != nil {
+		return covErr.Error() == renderErr.Error()
+	}
+	translated, _, err := t.translateErrorToOutputFiles(covErr, map[string]string{})
+	return err == nil && len(translated) > 0 && maps.Equal(translated, outputOfFiles)
 }
 
 // renderForCoverage re-renders the job through the instrumented chart so covprobe calls fire. The returned map is only scanned for the Rendered flag and is otherwise discarded.
