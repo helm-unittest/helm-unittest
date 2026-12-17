@@ -156,42 +156,120 @@ Check [DOCUMENT](./DOCUMENT.md) for more details about writing tests.
 
 ### Templated Test Suites
 
-You may find yourself needing to set up a lot of tests that are a parameterization of a single test. For instance, let's say that you deploy to 3 environments `env = dev | staging | prod`.
+Use a Helm chart to generate test suites from a list of environments or flag values.
+Pass the path to the tests chart with `--chart-tests-path`. The path is relative to the chart under test.
+Helm unittest renders the tests chart with its own `values.yaml` and runs every generated suite without applying file suffix or glob filters.
+Give every generated suite a name with `suite`, since one template can generate several suites.
 
-In order to do this, you can actually write your tests as a helm chart as well. If you go this route, you
-must set the `--chart-tests-path` option. Once you have done so, helm unittest will run a standard helm render
-against the values.yaml in your specified directory.
+Keep the tests chart in a separate directory from your plain YAML tests.
+Helm unittest tries to render the directory you pass to `--chart-tests-path` as a Helm chart.
+If you use snapshot tests, add `*/__snapshot__/*` to the tests chart's `.helmignore` so later runs skip the saved snapshots.
 
+#### Test one environment
+
+The example chart generates a suite for each environment in `tests-chart/values.yaml`.
+To generate only its `dev` cases, set `envs: [dev]` in the [example values file](./test/data/v3/with-helm-tests/tests-chart/values.yaml).
+The [suite template](./test/data/v3/with-helm-tests/tests-chart/templates/multiple_suites_test.yaml) reads that list with `range`.
+
+Run the example from the repository root.
+
+```bash
+helm unittest --chart-tests-path tests-chart test/data/v3/with-helm-tests
 ```
-/my-chart
-  /tests-chart
-    /Chart.yaml
-    /values.yaml
-    /templates
-      /per_env_snapshots.yaml
 
-  /Chart.yaml
-  /values.yaml
-  /.helmignore
-  /templates
-    /actual_template.yaml
+The CLI option `--values` supplies values files to the chart under test after helm unittest generates the suites.
+
+#### Test all combinations of two flags
+
+Create these files for a chart that renders two boolean values in a ConfigMap.
+
+`my-chart/Chart.yaml`
+
+```yaml
+apiVersion: v2
+name: my-chart
+version: 0.1.0
 ```
 
-In the above example file structure, you would maintain a helm chart that will render out against the Chart.yaml
-that is provided and the values.yaml. With rendered charts, any test suite that is generated is automatically ran
-we do not look for a file suffix or glob.
+`my-chart/values.yaml`
 
-**Note:** since you can create multiple suites in a single template file, you must provide the suite name, since we can no longer use the test suite file name meaningfully.
+```yaml
+foo: false
+bar: false
+```
 
-**Note 2:** since you can be running against subcharts and multiple charts, you need to make sure that you do not designate your `--chart-tests-path` to be the same folder as your other tests. This is because we will try to render those non-helm test folders and fail during the unit test.
+`my-chart/templates/configmap.yaml`
 
-**Note 3:** for snapshot tests, you will need to provide a helm ignore that ignores `*/__snapshot__/*`. Otherwise, subsequent runs will try to render those snapshots.
+```yaml
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: flags
+data:
+  foo: {{ .Values.foo | quote }}
+  bar: {{ .Values.bar | quote }}
+  {{- if .Values.foo }}
+  fooEnabled: "yes"
+  {{- end }}
+```
 
-The command for the above chart and test configuration would be:
+`my-chart/tests-chart/Chart.yaml`
+
+```yaml
+apiVersion: v2
+name: tests-chart
+version: 0.1.0
+```
+
+`my-chart/tests-chart/values.yaml`
+
+```yaml
+flags: [false, true]
+```
+
+`my-chart/tests-chart/templates/cases.yaml`
+
+```yaml
+{{- range $foo := .Values.flags }}
+{{- range $bar := $.Values.flags }}
+---
+suite: foo={{ $foo }} bar={{ $bar }}
+templates:
+  - templates/configmap.yaml
+set:
+  foo: {{ $foo }}
+  bar: {{ $bar }}
+tests:
+  - it: renders both flags
+    asserts:
+      - equal:
+          path: data.foo
+          value: {{ $foo | quote }}
+      - equal:
+          path: data.bar
+          value: {{ $bar | quote }}
+{{- if $foo }}
+  - it: enables the foo-specific key
+    asserts:
+      - equal:
+          path: data.fooEnabled
+          value: "yes"
+{{- end }}
+{{- end }}
+{{- end }}
+```
+
+The nested ranges generate one suite per pair and separate the suites with `---`.
+Each suite passes both booleans to the chart under test through `set` and checks both ConfigMap fields.
+The `if $foo` block wraps the whole second test, so only the two suites with `foo=true` check `data.fooEnabled`.
+
+Run this command from the directory that contains `my-chart`.
 
 ```bash
 helm unittest --chart-tests-path tests-chart my-chart
 ```
+
+Expect four suites and six passing tests.
 
 ## Usage
 
