@@ -279,3 +279,61 @@ metadata:
 	assert.Equal(t, 1, helperFile.Branches.Covered, "only the else branch ran")
 	assert.Equal(t, 2, helperFile.Branches.Total)
 }
+
+// A partial whose define body holds no action, branch or loop is used once a template includes it; it was always reported unused before.
+func TestTracker_StaticPartialRenderedWhenIncluded(t *testing.T) {
+	chart := buildTestChart("covtest", map[string]string{
+		"templates/_static.tpl": `{{ define "covtest.static" }}
+<tracing>
+  <enabled>true</enabled>
+</tracing>
+{{ end }}`,
+		"templates/_unused.tpl": `{{- define "covtest.unused" -}}
+<unused/>
+{{- end -}}`,
+		"templates/cm.yaml": `apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: cm
+data:
+  tracing.xml: |-
+    {{- include "covtest.static" . | nindent 4 }}
+`,
+	})
+
+	tracker := NewTracker(chart)
+	instrumented := tracker.InstrumentedChart()
+	vals, err := chartcommonutil.ToRenderValues(instrumented, map[string]any{}, chartcommon.ReleaseOptions{
+		Name: "rel", Namespace: "ns", IsInstall: true,
+	}, nil)
+	require.NoError(t, err)
+	out, err := v4engine.Engine{CustomTemplateFuncs: tracker.ProbeFuncMap()}.RenderWithContext(context.Background(), instrumented, vals)
+	require.NoError(t, err)
+	tracker.Absorb(out)
+
+	// The coverage render must reproduce the plain render byte for byte, whitespace around the define body included.
+	plainVals, err := chartcommonutil.ToRenderValues(chart, map[string]any{}, chartcommon.ReleaseOptions{
+		Name: "rel", Namespace: "ns", IsInstall: true,
+	}, nil)
+	require.NoError(t, err)
+	plain, err := v4engine.Engine{}.RenderWithContext(context.Background(), chart, plainVals)
+	require.NoError(t, err)
+	assert.Contains(t, plain["covtest/templates/cm.yaml"], "<enabled>true</enabled>")
+	assert.Equal(t, plain["covtest/templates/cm.yaml"], out["covtest/templates/cm.yaml"], "the define probe must not change the output")
+
+	cov := tracker.Snapshot()
+	byName := map[string]FileCoverage{}
+	for _, f := range cov.Files {
+		byName[f.Name] = f
+	}
+
+	static := byName["covtest/templates/_static.tpl"]
+	assert.True(t, static.Rendered, "an included static partial is used")
+	assert.Equal(t, 0, static.Actions.Total, "the define probe is not an action")
+	assert.Empty(t, static.Lines, "the define probe adds no line data")
+	assert.Empty(t, static.MissedLines)
+
+	unused := byName["covtest/templates/_unused.tpl"]
+	assert.False(t, unused.Rendered, "a partial nobody includes stays unused")
+	assert.Empty(t, unused.MissedLines, "an unused define is not an uncovered line")
+}

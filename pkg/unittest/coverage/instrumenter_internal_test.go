@@ -2,6 +2,7 @@ package coverage
 
 import (
 	"fmt"
+	"strings"
 	"testing"
 	"text/template/parse"
 
@@ -63,8 +64,8 @@ extra: yes
 	instr, meta := tr.Instrument("templates/_helpers.tpl", src)
 	require.NoError(t, meta.ParseError)
 
-	assert.Contains(t, string(instr), `{{- define "myapp.labels"`)
-	assert.Contains(t, string(instr), "{{- end -}}")
+	assert.Contains(t, string(instr), `{{ define "myapp.labels" }}`)
+	assert.Contains(t, string(instr), "{{ end }}")
 	assert.NotEmpty(t, meta.ProbeIdxs)
 }
 
@@ -133,4 +134,23 @@ func NewTrackerForTest(t *testing.T) *Tracker {
 		chartName:     "test",
 		templateMetas: map[string]TemplateMeta{},
 	}
+}
+
+// A define with no action, branch or loop still gets a probe, so a static partial can be marked as used.
+func TestInstrument_RegistersDefineProbe(t *testing.T) {
+	tr := NewTrackerForTest(t)
+	instr, meta := tr.Instrument("templates/_static.tpl", []byte("{{- define \"myapp.static\" -}}\n<tracing/>\n{{- end -}}\n"))
+	require.NoError(t, meta.ParseError)
+	require.Len(t, meta.ProbeIdxs, 1)
+	assert.Equal(t, ProbeDefine, tr.probes[meta.ProbeIdxs[0]].Kind)
+
+	out := string(instr)
+	defineStart := strings.Index(out, `{{ define "myapp.static" }}`)
+	probe := strings.Index(out, fmt.Sprintf("{{ %s %d }}", probeFuncName, meta.ProbeIdxs[0]))
+	body := strings.Index(out, "<tracing/>")
+	require.NotEqual(t, -1, defineStart)
+	require.NotEqual(t, -1, probe)
+	require.NotEqual(t, -1, body)
+	assert.Less(t, defineStart, probe, "the define probe sits inside the define")
+	assert.Less(t, probe, body, "the define probe precedes the body")
 }

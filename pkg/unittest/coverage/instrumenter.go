@@ -68,11 +68,15 @@ func (t *Tracker) Instrument(name string, data []byte) ([]byte, TemplateMeta) {
 		if tname == mainName {
 			continue
 		}
-		ins.emit("\n{{- define \"")
+		// The parser already applied the trim markers of the source to the body, so the wrapper adds neither
+		// whitespace nor trims and the define renders exactly as in the original template.
+		ins.emit("{{ define \"")
 		ins.emit(tname)
-		ins.emit("\" -}}\n")
+		ins.emit("\" }}")
+		// A define whose body has no action, branch or loop gets no other probe; this one marks the partial as used.
+		ins.emitProbe(ProbeDefine, tree.Root.Pos, "define", &meta)
 		ins.walkList(tree.Root, &meta)
-		ins.emit("\n{{- end -}}\n")
+		ins.emit("{{ end }}")
 	}
 
 	return []byte(ins.out.String()), meta
