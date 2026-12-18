@@ -89,12 +89,13 @@ func (in *Instrumenter) walkList(list *parse.ListNode, meta *TemplateMeta) {
 
 func (in *Instrumenter) walk(node parse.Node, meta *TemplateMeta) {
 	switch n := node.(type) {
+	// Probe before the action: fail, required or a failing template call stop the render, so a probe after it would never be hit.
 	case *parse.ActionNode:
-		in.emit(n.String())
 		in.emitProbe(ProbeAction, n.Pos, "action", meta)
-	case *parse.TemplateNode:
 		in.emit(n.String())
+	case *parse.TemplateNode:
 		in.emitProbe(ProbeAction, n.Pos, "template-call", meta)
+		in.emit(n.String())
 	case *parse.IfNode:
 		in.emit("{{ if ")
 		in.emit(n.Pipe.String())
