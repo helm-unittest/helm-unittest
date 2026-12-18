@@ -2,6 +2,7 @@ package coverage
 
 import (
 	"fmt"
+	"strings"
 	"testing"
 	"text/template/parse"
 
@@ -133,4 +134,24 @@ func NewTrackerForTest(t *testing.T) *Tracker {
 		chartName:     "test",
 		templateMetas: map[string]TemplateMeta{},
 	}
+}
+
+// The probe of an action must precede the action, otherwise an action that aborts the render (fail, required) is never credited.
+func TestInstrument_EmitsActionProbeBeforeAction(t *testing.T) {
+	tr := NewTrackerForTest(t)
+	instr, meta := tr.Instrument("templates/cm.yaml", []byte("{{ fail \"boom\" }}\n{{ template \"myapp.labels\" . }}\n"))
+	require.NoError(t, meta.ParseError)
+	require.Len(t, meta.ProbeIdxs, 2)
+
+	out := string(instr)
+	failProbe := strings.Index(out, fmt.Sprintf("{{ %s %d }}", probeFuncName, meta.ProbeIdxs[0]))
+	failAction := strings.Index(out, `{{fail "boom"}}`)
+	templateProbe := strings.Index(out, fmt.Sprintf("{{ %s %d }}", probeFuncName, meta.ProbeIdxs[1]))
+	templateCall := strings.Index(out, `{{template "myapp.labels" .}}`)
+	require.NotEqual(t, -1, failProbe)
+	require.NotEqual(t, -1, failAction)
+	require.NotEqual(t, -1, templateProbe)
+	require.NotEqual(t, -1, templateCall)
+	assert.Less(t, failProbe, failAction, "action probe must be emitted before the action")
+	assert.Less(t, templateProbe, templateCall, "template-call probe must be emitted before the call")
 }

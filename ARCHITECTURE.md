@@ -133,6 +133,7 @@ Opt-in (`--coverage`) per-template coverage. Every template is parsed via `text/
 
 | Features/Quirks | The feature | The quirk |
 | ------ | ----- | ----- |
+| Action and template-call probes are emitted before their node | An action that aborts the render (`fail`, `required`) is still credited when a `failedTemplate` test exercises it | The pipe of an `if`, `with` or `range` runs before the branch probe, so an abort inside a control pipe (`{{ with (required ...) }}`) is not credited and the template can show as unused |
 | `covprobe` records the hit and emits nothing | The coverage render's output is byte-for-byte what the template normally produces, so a helper consumed as data (`include ... \| fromJson`) still gets valid input | Adding a probe wrapper with a leading `{{-` trim (an `if`/`else` block prepended before the real action) can still eat the surrounding whitespace and corrupt that data; none of the current probes do this |
 | Each job renders against its own deep copy of the shared instrumented chart | Helm's render mutates chart state (subchart pruning, metadata rewrite), so a chart shared across jobs would leak coverage between them | Doubles the render cost per job when `--coverage` is set |
 | Report paths are rooted at the chart's actual directory, not its declared `Chart.yaml` name | Codecov/SonarQube/GitLab resolve `filename`/`SF:` paths relative to the working directory | The console table and report files show the directory the chart was loaded from, which can differ from what a chart's own docs call it |

@@ -1,0 +1,15 @@
+suite: fail
+templates:
+  - templates/configmap.yaml
+tests:
+  - it: fails when invalid is set
+    set:
+      invalid: true
+    asserts:
+      - failedTemplate:
+          errorMessage: invalid is not allowed
+  - it: renders when invalid is not set
+    asserts:
+      - equal:
+          path: data.mode
+          value: primary
