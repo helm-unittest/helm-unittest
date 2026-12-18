@@ -292,12 +292,12 @@ Output columns:
   test run, so a `range` over a large list shows real loop volume even when
   the binary coverage stat is 100%.
 * **Used** — `yes` if the template rendered non-empty content in any test,
-  or (for `_*.tpl` partials) if any of its `define`-block probes were hit
-  via `template` / `include`. `no` flags dead templates that no test
-  exercises, which the action/branch/loop columns alone can't always
-  surface (e.g. a static-YAML template that's never rendered shows `-` for
-  all three but `no` for Used). The footer row shows the rendered count as
-  `used/total`.
+  or if any of its `define` blocks ran via `template` / `include`, which
+  also covers a partial whose define holds no template action. `no` flags
+  dead templates that no test exercises, which the action/branch/loop
+  columns alone can't always surface (e.g. a static-YAML template that's
+  never rendered shows `-` for all three but `no` for Used). The footer row
+  shows the rendered count as `used/total`.
 
 Coverage respects the existing `--with-subchart` flag: when it's set to
 `false`, subchart templates are excluded from coverage instrumentation and

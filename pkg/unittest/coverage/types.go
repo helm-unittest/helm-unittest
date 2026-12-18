@@ -6,6 +6,8 @@ const (
 	ProbeAction ProbeKind = "action"
 	ProbeBranch ProbeKind = "branch"
 	ProbeLoop   ProbeKind = "loop"
+	// ProbeDefine marks the start of a define body. It only feeds the Used signal of a partial, it is not an action.
+	ProbeDefine ProbeKind = "define"
 )
 
 type Probe struct {

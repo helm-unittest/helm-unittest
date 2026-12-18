@@ -176,9 +176,8 @@ func (t *Tracker) InstrumentedChart() *v2chart.Chart {
 	return t.instrumentedChart
 }
 
-// HasProbes reports whether any probe was registered. When false, rendering
-// the instrumented chart will still work, but there will be nothing meaningful
-// to report.
+// HasProbes reports whether any probe was registered, define probes included. When false, rendering
+// through the instrumented chart records nothing, so there is nothing meaningful to report.
 func (t *Tracker) HasProbes() bool {
 	t.mu.Lock()
 	defer t.mu.Unlock()
@@ -233,11 +232,18 @@ func (t *Tracker) Snapshot() Coverage {
 		fc := FileCoverage{Name: key, ParseError: meta.ParseError}
 		uncoveredLines := map[int]struct{}{}
 		lineAcc := map[int]*LineCoverage{}
+		defineHit := false
 		for _, pi := range meta.ProbeIdxs {
 			p := t.probes[pi]
 			hits := int(t.hits[pi])
 			hit := hits > 0
 			switch p.Kind {
+			case ProbeDefine:
+				// Only feeds the Used signal: not an action, not a line of the report, never an uncovered line.
+				if hit {
+					defineHit = true
+				}
+				continue
 			case ProbeAction:
 				fc.Actions.Total++
 				fc.Actions.Hits += int64(hits)
@@ -287,9 +293,11 @@ func (t *Tracker) Snapshot() Coverage {
 		// A template is "rendered" if it produced non-empty output of its own
 		// in any test, OR if any of its probes were exercised (the latter
 		// catches partial _.tpl templates whose define blocks were called via
-		// include from elsewhere — those don't render content directly).
+		// include from elsewhere, since those don't render content directly). The
+		// define probe covers partials whose define body holds no other probe.
 		fc.Rendered = t.renderedFiles[key] ||
-			fc.Actions.Covered+fc.Branches.Covered+fc.Loops.Covered > 0
+			fc.Actions.Covered+fc.Branches.Covered+fc.Loops.Covered > 0 ||
+			defineHit
 
 		cov.Totals.Actions.Total += fc.Actions.Total
 		cov.Totals.Actions.Covered += fc.Actions.Covered
