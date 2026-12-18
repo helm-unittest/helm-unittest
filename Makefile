@@ -11,6 +11,7 @@ DOCKER ?= helmunittest/helm-unittest
 PROJECT_DIR := $(shell pwd)
 TEST_NAMES ?=basic \
     coverage-fromjson \
+	coverage-fail \
 	coverage-subchart \
 	failing-template \
 	full-snapshot \

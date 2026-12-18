@@ -285,15 +285,17 @@ results.
 
 Output columns:
 
-* **Actions** — `{{ ... }}` expressions executed at least once.
+* **Actions** — `{{ ... }}` expressions executed at least once. An action that aborts the
+  render (`fail`, `required`) counts as executed when a test reaches it; an abort inside the
+  pipe of an `if`, `with` or `range` does not.
 * **Branches** — `if`, `else`, `with`, `with-else` bodies.
 * **Loops** — `range` body / `range-else` entered at least once. The trailing
   "`N iters`" annotation is the total iteration count summed across every
   test run, so a `range` over a large list shows real loop volume even when
   the binary coverage stat is 100%.
 * **Used** — `yes` if the template rendered non-empty content in any test,
-  or (for `_*.tpl` partials) if any of its `define`-block probes were hit
-  via `template` / `include`. `no` flags dead templates that no test
+  or if any of its probes were hit (a `_*.tpl` partial called via
+  `template` / `include`, or a template whose render aborted). `no` flags dead templates that no test
   exercises, which the action/branch/loop columns alone can't always
   surface (e.g. a static-YAML template that's never rendered shows `-` for
   all three but `no` for Used). The footer row shows the rendered count as
