@@ -279,3 +279,38 @@ metadata:
 	assert.Equal(t, 1, helperFile.Branches.Covered, "only the else branch ran")
 	assert.Equal(t, 2, helperFile.Branches.Total)
 }
+
+func TestTracker_FailingActionsCovered(t *testing.T) {
+	chart := buildTestChart("covtest", map[string]string{
+		"templates/_helpers.tpl": `{{- define "covtest.name" -}}
+{{- required "name is required" .Values.name -}}
+{{- end -}}`,
+		"templates/cm.yaml": `{{- if .Values.invalid }}
+{{- fail "invalid is not allowed" }}
+{{- end }}
+{{- template "covtest.name" . }}
+`,
+	})
+
+	tracker := NewTracker(chart)
+	instrumented := tracker.InstrumentedChart()
+	for wantErr, values := range map[string]map[string]any{
+		"invalid is not allowed": {"invalid": true},
+		"name is required":       {},
+	} {
+		vals, err := chartcommonutil.ToRenderValues(instrumented, values, chartcommon.ReleaseOptions{
+			Name: "rel", Namespace: "ns", IsInstall: true,
+		}, nil)
+		require.NoError(t, err)
+		_, err = v4engine.Engine{CustomTemplateFuncs: tracker.ProbeFuncMap()}.RenderWithContext(context.Background(), instrumented, vals)
+		require.ErrorContains(t, err, wantErr)
+	}
+
+	// fail, the template call and required each stop the render, but they still ran.
+	cov := tracker.Snapshot()
+	require.Len(t, cov.Files, 2)
+	for _, f := range cov.Files {
+		assert.Equal(t, f.Actions.Total, f.Actions.Covered, "%s actions", f.Name)
+		assert.Empty(t, f.MissedLines, "%s missed lines", f.Name)
+	}
+}
