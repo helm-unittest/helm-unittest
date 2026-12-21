@@ -514,7 +514,7 @@ func (s *TestSuite) runV4TestJob(
 	}
 
 	chartClone := FullCopyV2Chart(s.chartRoute, chart.Name(), chart)
-	testJob.WithConfig(*NewTestConfig(chartClone, cache,
+	config := *NewTestConfig(chartClone, cache,
 		WithRenderPath(renderPath),
 		WithFailFast(failFast),
 		WithPostRendererConfig(s.PostRendererConfig),
@@ -523,8 +523,8 @@ func (s *TestSuite) runV4TestJob(
 		WithSkipSchemaValidation(s.skipSchemaValidation),
 		WithCoverageTracker(tracker),
 		WithSnapshotRecorder(recorder),
-	))
-	return testJob.RunV4(&job)
+	)
+	return testJob.runV4WithConfig(&job, config)
 }
 
 // jobAccumulator folds test case results into a SuiteResult in index order. It holds

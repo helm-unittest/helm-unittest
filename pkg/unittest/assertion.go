@@ -33,21 +33,41 @@ func (a *Assertion) WithConfig(config AssertionConfig) {
 	a.config = config
 }
 
+// configOrDefault returns the configuration attached with WithConfig, filling in
+// the default templates map for direct Assertion callers.
 func (a *Assertion) configOrDefault() AssertionConfig {
-	if a.config.templatesResult == nil {
-		a.config.templatesResult = make(map[string][]common.K8sManifest)
-	}
+	a.config = normalizeAssertionConfig(a.config)
 	return a.config
 }
 
-// Assert validate the rendered manifests with validator
+func normalizeAssertionConfig(config AssertionConfig) AssertionConfig {
+	if config.templatesResult == nil {
+		config.templatesResult = make(map[string][]common.K8sManifest)
+	}
+	return config
+}
+
+// Assert validates the rendered manifests using the persistent configuration
+// attached with WithConfig.
 func (a *Assertion) Assert(
 	result *results.AssertionResult,
 ) *results.AssertionResult {
+	return a.assertWithConfig(result, a.configOrDefault())
+}
+
+// assertWithConfig validates the rendered manifests with a configuration scoped
+// to this assertion execution. The configuration is not stored on the
+// assertion, so parsed manifests and snapshot recorders are released as soon
+// as the owning test job finishes with them.
+func (a *Assertion) assertWithConfig(
+	result *results.AssertionResult,
+	config AssertionConfig,
+) *results.AssertionResult {
+	config = normalizeAssertionConfig(config)
 	result.AssertType = a.AssertType
 	result.Not = a.Not
 
-	var templates = a.computeTemplatesWithPostRender()
+	var templates = a.computeTemplatesWithPostRender(config)
 
 	// TODO: This could be optimised and computed once for the test suite
 	selectedDocsByTemplate, indexError := a.selectDocumentsForAssertion(templates)
@@ -60,15 +80,15 @@ func (a *Assertion) Assert(
 		return a.handleIndexError(result, indexError)
 	}
 
-	if a.shouldSkipAssertion(selectedTemplates) {
+	if a.shouldSkipAssertion(selectedTemplates, config) {
 		return a.skipAssertion(result)
 	}
 
 	if len(selectedTemplates) == 0 {
-		return a.evaluateEmptyTemplates(result)
+		return a.evaluateEmptyTemplates(result, config)
 	}
 
-	return a.evaluateTemplates(result, selectedTemplates, selectedDocsByTemplate)
+	return a.evaluateTemplates(result, selectedTemplates, selectedDocsByTemplate, config)
 }
 
 // handleIndexError handles the error when the document index is out of range
@@ -80,8 +100,8 @@ func (a *Assertion) handleIndexError(result *results.AssertionResult, indexError
 }
 
 // shouldSkipAssertion checks if the assertion should be skipped based on the configuration
-func (a *Assertion) shouldSkipAssertion(selectedTemplates []string) bool {
-	return a.configOrDefault().isSkipEmptyTemplate && len(selectedTemplates) == 0
+func (a *Assertion) shouldSkipAssertion(selectedTemplates []string, config AssertionConfig) bool {
+	return config.isSkipEmptyTemplate && len(selectedTemplates) == 0
 }
 
 // skipAssertion marks the assertion as skipped and sets the reason
@@ -98,16 +118,17 @@ func (a *Assertion) skipAssertion(result *results.AssertionResult) *results.Asse
 // It returns the assertion result with the validation status and failure information
 func (a *Assertion) evaluateEmptyTemplates(
 	result *results.AssertionResult,
+	config AssertionConfig,
 ) *results.AssertionResult {
 	validatePassed := false
 	failInfo := make([]string, 0)
 
-	if a.requireRenderSuccess != a.configOrDefault().renderSucceed {
+	if a.requireRenderSuccess != config.renderSucceed {
 		invalidRender := "Error: rendered manifest is empty"
 		failInfo = append(failInfo, invalidRender)
 	} else {
 		var emptyTemplate []common.K8sManifest
-		_, validatePassed, failInfo = a.validateTemplate(emptyTemplate, emptyTemplate)
+		_, validatePassed, failInfo = a.validateTemplate(emptyTemplate, emptyTemplate, config)
 	}
 
 	result.Passed = validatePassed
@@ -122,12 +143,13 @@ func (a *Assertion) evaluateTemplates(
 	result *results.AssertionResult,
 	selectedTemplates []string,
 	selectedDocsByTemplate map[string][]common.K8sManifest,
+	config AssertionConfig,
 ) *results.AssertionResult {
 	assertionPassed := false
 	failInfo := make([]string, 0)
 
 	for idx, template := range selectedTemplates {
-		addTemplate, validatePassed, singleFailInfo := a.processTemplate(template, selectedDocsByTemplate[template])
+		addTemplate, validatePassed, singleFailInfo := a.processTemplate(template, selectedDocsByTemplate[template], config)
 		if !validatePassed {
 			if addTemplate {
 				failInfo = append(failInfo, fmt.Sprintf("Template:\t%s", template))
@@ -149,17 +171,17 @@ func (a *Assertion) evaluateTemplates(
 // processTemplate processes the template and validates it using the configured validator
 // It returns a boolean indicating if the template needs to be added in the failure information,
 // a boolean indicating if the validation passed, and a slice of failure information
-func (a *Assertion) processTemplate(template string, selectedDocs []common.K8sManifest) (bool, bool, []string) {
-	rendered, ok := a.configOrDefault().templatesResult[template]
+func (a *Assertion) processTemplate(template string, selectedDocs []common.K8sManifest, config AssertionConfig) (bool, bool, []string) {
+	rendered, ok := config.templatesResult[template]
 	if !ok && a.requireRenderSuccess {
 		return false, false, []string{"Error:", a.noFileErrMessage(template)}
 	}
 
-	if a.requireRenderSuccess != a.configOrDefault().renderSucceed {
+	if a.requireRenderSuccess != config.renderSucceed {
 		return true, false, a.handleRenderError(rendered)
 	}
 
-	return a.validateTemplate(rendered, selectedDocs)
+	return a.validateTemplate(rendered, selectedDocs, config)
 }
 
 // handleRenderError handles the error when the rendered manifest is empty
@@ -174,7 +196,7 @@ func (a *Assertion) handleRenderError(rendered []common.K8sManifest) []string {
 // validateTemplate validates the rendered template using the configured validator
 // It returns a boolean indicating if the template needs to be added in the failure information,
 // a boolean indicating if the template is valid and a slice of failure information
-func (a *Assertion) validateTemplate(rendered []common.K8sManifest, selectedDocs []common.K8sManifest) (bool, bool, []string) {
+func (a *Assertion) validateTemplate(rendered []common.K8sManifest, selectedDocs []common.K8sManifest, config AssertionConfig) (bool, bool, []string) {
 	var validatePassed bool
 	var singleFailInfo []string
 
@@ -182,9 +204,9 @@ func (a *Assertion) validateTemplate(rendered []common.K8sManifest, selectedDocs
 		Docs:             rendered,
 		SelectedDocs:     &selectedDocs,
 		Negative:         a.Not != a.antonym,
-		SnapshotComparer: a.configOrDefault().snapshotComparer,
-		RenderError:      a.configOrDefault().renderError,
-		FailFast:         a.configOrDefault().failFast,
+		SnapshotComparer: config.snapshotComparer,
+		RenderError:      config.renderError,
+		FailFast:         config.failFast,
 	})
 
 	return true, validatePassed, singleFailInfo
@@ -395,12 +417,12 @@ func declaredFields(params any) map[string]bool {
 	return fields
 }
 
-func (a *Assertion) computeTemplatesWithPostRender() map[string][]common.K8sManifest {
+func (a *Assertion) computeTemplatesWithPostRender(config AssertionConfig) map[string][]common.K8sManifest {
 	// If we PostRendered, there's no guarantee the post-renderer will preserve our file mapping.  If it doesn't, the
 	// parser just puts the whole manifest in one "manifest.yaml" so handle that case:
 	var templates map[string][]common.K8sManifest
-	templatesResult := a.configOrDefault().templatesResult
-	if a.configOrDefault().didPostRender && len(templatesResult) == 1 {
+	templatesResult := config.templatesResult
+	if config.didPostRender && len(templatesResult) == 1 {
 		for key := range templatesResult {
 			if strings.HasSuffix(key, "manifest.yaml") {
 				a.Template = key
