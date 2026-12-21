@@ -263,22 +263,44 @@ func (t *TestJob) WithConfig(config TestConfig) {
 	t.config = config
 }
 
+// configOrDefault returns the configuration attached with WithConfig, filling in
+// the defaults used by direct TestJob callers.
 func (t *TestJob) configOrDefault() TestConfig {
-	if t.config.targetChart == nil {
-		t.config.targetChart = &v2chart.Chart{
+	return t.normalizeConfig(t.config)
+}
+
+// normalizeConfig fills in the defaults for a configuration value without
+// storing it on the job. Callers using runV4WithConfig keep the result local to
+// that execution so completed jobs never retain a chart clone or cache.
+func (t *TestJob) normalizeConfig(config TestConfig) TestConfig {
+	if config.targetChart == nil {
+		config.targetChart = &v2chart.Chart{
 			Metadata: &v2chart.Metadata{},
 		}
 	}
-	if t.config.cache == nil {
-		t.config.cache = &snapshot.Cache{}
+	if config.cache == nil {
+		config.cache = &snapshot.Cache{}
 	}
-	return t.config
+	return config
 }
 
-// RunV4 render the chart and validate it with assertions in TestJob.
+// RunV4 render the chart and validate it with assertions in TestJob, using the
+// persistent configuration attached with WithConfig.
 func (t *TestJob) RunV4(
 	result *results.TestJobResult,
 ) *results.TestJobResult {
+	return t.runV4WithConfig(result, t.configOrDefault())
+}
+
+// runV4WithConfig renders the chart and runs the assertions with config scoped
+// to this execution. The configuration is not stored on the job or its
+// assertions, so completed executions cannot retain their chart copies or
+// parsed manifests.
+func (t *TestJob) runV4WithConfig(
+	result *results.TestJobResult,
+	config TestConfig,
+) *results.TestJobResult {
+	config = t.normalizeConfig(config)
 	startTestRun := time.Now()
 	log.WithField(LOG_TEST_JOB, "run-v4").Debug("job name ", t.Name)
 	t.determineRenderSuccess()
@@ -289,8 +311,8 @@ func (t *TestJob) RunV4(
 		return result
 	}
 
-	outputOfFiles, renderSucceed, renderError := t.renderv2chart([]byte(userValues))
-	writeError := writeRenderedOutput(t.configOrDefault().renderPath, outputOfFiles)
+	outputOfFiles, renderSucceed, renderError := t.renderv2chart([]byte(userValues), config)
+	writeError := writeRenderedOutput(config.renderPath, outputOfFiles)
 	if writeError != nil {
 		result.ExecError = writeError
 		return result
@@ -301,18 +323,18 @@ func (t *TestJob) RunV4(
 		// Continue to enable matching error via failedTemplate assert
 	}
 
-	postRenderedManifestsOfFiles, didPostRender, err := t.postRender(outputOfFiles)
+	postRenderedManifestsOfFiles, didPostRender, err := t.postRender(outputOfFiles, config)
 	if err != nil {
 		result.ExecError = err
 		return result
 	}
 
-	manifestsOfFiles, err := t.parseManifestsFromOutputOfFiles(postRenderedManifestsOfFiles, renderSucceed)
+	manifestsOfFiles, err := t.parseManifestsFromOutputOfFiles(postRenderedManifestsOfFiles, renderSucceed, config)
 	if err != nil {
 		result.ExecError = err
 		return result
 	}
-	t.polishAssertionsTemplate(t.configOrDefault().targetChart.Name(), outputOfFiles)
+	t.polishAssertionsTemplate(config.targetChart.Name(), outputOfFiles, config)
 
 	if t.Skip.Reason != "" {
 		result.Duration = time.Since(startTestRun)
@@ -320,8 +342,8 @@ func (t *TestJob) RunV4(
 		return result
 	}
 
-	var snapshotTarget snapshotComparison = t.configOrDefault().cache
-	if recorder := t.configOrDefault().snapshotRecorder; recorder != nil {
+	var snapshotTarget snapshotComparison = config.cache
+	if recorder := config.snapshotRecorder; recorder != nil {
 		snapshotTarget = recorder
 	}
 	snapshotComparer := &orderedSnapshotComparer{target: snapshotTarget, test: t.Name}
@@ -330,11 +352,11 @@ func (t *TestJob) RunV4(
 		templatesResult:        manifestsOfFiles,
 		snapshotComparer:       snapshotComparer,
 		renderSucceed:          renderSucceed,
-		failFast:               t.configOrDefault().failFast,
+		failFast:               config.failFast,
 		didPostRender:          didPostRender,
 		renderError:            renderError,
-		isSkipEmptyTemplate:    t.configOrDefault().isSkipEmptyTemplate,
-		isSkipSchemaValidation: t.configOrDefault().isSkipSchemaValidation,
+		isSkipEmptyTemplate:    config.isSkipEmptyTemplate,
+		isSkipSchemaValidation: config.isSkipSchemaValidation,
 	}
 
 	result.Passed, result.AssertsResult = t.runAssertions(assertionsConfig)
@@ -351,8 +373,8 @@ func (t *TestJob) RunV4(
 	}
 
 	// Coverage is a side activity: failures are logged, never fail the user's test.
-	if tracker := t.configOrDefault().coverageTracker; tracker != nil {
-		if covOutput, covErr := t.renderForCoverage([]byte(userValues), tracker); covErr != nil {
+	if tracker := config.coverageTracker; tracker != nil {
+		if covOutput, covErr := t.renderForCoverage([]byte(userValues), tracker, config); covErr != nil {
 			log.WithField(LOG_TEST_JOB, "coverage-render").Warnf("coverage render failed for job %q: %v", t.Name, covErr)
 		} else {
 			tracker.Absorb(covOutput)
@@ -364,7 +386,7 @@ func (t *TestJob) RunV4(
 }
 
 // renderForCoverage re-renders the job through the instrumented chart so covprobe calls fire. The returned map is only scanned for the Rendered flag and is otherwise discarded.
-func (t *TestJob) renderForCoverage(userValues []byte, tracker *coverage.Tracker) (map[string]string, error) {
+func (t *TestJob) renderForCoverage(userValues []byte, tracker *coverage.Tracker, config TestConfig) (map[string]string, error) {
 	if tracker == nil {
 		return nil, nil
 	}
@@ -375,7 +397,7 @@ func (t *TestJob) renderForCoverage(userValues []byte, tracker *coverage.Tracker
 	// Deep-copy first: prepareRender's mutations (ProcessDependencies subchart pruning, ModifyChartMetadata) would otherwise corrupt the tracker's shared instrumented chart for later jobs.
 	instrumented := FullCopyV2Chart(t.chartRoute, sharedInstrumented.Name(), sharedInstrumented)
 
-	vals, filtered, err := t.prepareRender(userValues, instrumented)
+	vals, filtered, err := t.prepareRender(userValues, instrumented, config)
 	if err != nil {
 		return nil, err
 	}
@@ -391,7 +413,7 @@ func (t *TestJob) renderForCoverage(userValues []byte, tracker *coverage.Tracker
 // prepareRender resolves values and dependencies and returns the chart
 // filtered down to the templates this job renders. Shared by the primary
 // and coverage render paths; only the engine invocation differs.
-func (t *TestJob) prepareRender(userValues []byte, chart *v2chart.Chart) (chartcommon.Values, *v2chart.Chart, error) {
+func (t *TestJob) prepareRender(userValues []byte, chart *v2chart.Chart, config TestConfig) (chartcommon.Values, *v2chart.Chart, error) {
 	values, err := chartcommon.ReadValues(userValues)
 	if err != nil {
 		return nil, nil, err
@@ -407,7 +429,7 @@ func (t *TestJob) prepareRender(userValues []byte, chart *v2chart.Chart) (chartc
 		return nil, nil, err
 	}
 
-	vals, err := chartcommonutil.ToRenderValuesWithSchemaValidation(chart, values.AsMap(), options, t.capabilitiesV4(), t.configOrDefault().isSkipSchemaValidation)
+	vals, err := chartcommonutil.ToRenderValuesWithSchemaValidation(chart, values.AsMap(), options, t.capabilitiesV4(), config.isSkipSchemaValidation)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -472,8 +494,8 @@ func (t *TestJob) getUserValues() (string, error) {
 }
 
 // render the chart and return result map
-func (t *TestJob) renderv2chart(userValues []byte) (map[string]string, bool, error) {
-	vals, filteredChart, err := t.prepareRender(userValues, t.configOrDefault().targetChart)
+func (t *TestJob) renderv2chart(userValues []byte, config TestConfig) (map[string]string, bool, error) {
+	vals, filteredChart, err := t.prepareRender(userValues, config.targetChart, config)
 	if err != nil {
 		return nil, false, err
 	}
@@ -583,15 +605,15 @@ func orderAndStringifyRenderedManifests(renderedManifestsMap map[string]string) 
 	return renderedManifests
 }
 
-func (t *TestJob) postRender(renderedManifestsMap map[string]string) (map[string]string, bool, error) {
+func (t *TestJob) postRender(renderedManifestsMap map[string]string, config TestConfig) (map[string]string, bool, error) {
 	var cfg PostRendererConfig
 	var renderedManifests *bytes.Buffer
 
 	// use job-level post-renderer if it exists; else try suite; else return what we were passed as input
 	if t.PostRendererConfig.Plugin != "" || t.PostRendererConfig.Cmd != "" {
 		cfg = t.PostRendererConfig
-	} else if t.configOrDefault().postRenderer.Plugin != "" || t.configOrDefault().postRenderer.Cmd != "" {
-		cfg = t.configOrDefault().postRenderer
+	} else if config.postRenderer.Plugin != "" || config.postRenderer.Cmd != "" {
+		cfg = config.postRenderer
 	} else {
 		return renderedManifestsMap, false, nil
 	}
@@ -702,15 +724,15 @@ func (t *TestJob) capabilitiesV4() *chartcommon.Capabilities {
 }
 
 // parse rendered manifest if it's yaml
-func (t *TestJob) parseManifestsFromOutputOfFiles(outputOfFiles map[string]string, renderSucceed bool) (
+func (t *TestJob) parseManifestsFromOutputOfFiles(outputOfFiles map[string]string, renderSucceed bool, config TestConfig) (
 	map[string][]common.K8sManifest,
 	error,
 ) {
 	manifestsOfFiles := make(map[string][]common.K8sManifest)
 
 	// Include CRDs if configured (mirrors helm template --include-crds behavior)
-	if t.configOrDefault().includeCrds {
-		for _, crd := range t.configOrDefault().targetChart.CRDObjects() {
+	if config.includeCrds {
+		for _, crd := range config.targetChart.CRDObjects() {
 			// crd.Filename already includes the chart name prefix (e.g., "chart/crds/mycrd.yaml")
 			file := filepath.ToSlash(crd.Filename)
 			manifest, err := parseYamlFile(string(crd.File.Data))
@@ -722,8 +744,8 @@ func (t *TestJob) parseManifestsFromOutputOfFiles(outputOfFiles map[string]strin
 	}
 
 	for file, rendered := range outputOfFiles {
-		if !strings.HasPrefix(file, t.configOrDefault().targetChart.Name()) {
-			file = filepath.ToSlash(filepath.Join(t.configOrDefault().targetChart.Name(), file))
+		if !strings.HasPrefix(file, config.targetChart.Name()) {
+			file = filepath.ToSlash(filepath.Join(config.targetChart.Name(), file))
 		}
 
 		fileExtension := filepath.Ext(file)
@@ -761,9 +783,9 @@ func (t *TestJob) runAssertions(
 			continue
 		}
 
-		assertion.WithConfig(cfg)
-		result := assertion.Assert(
+		result := assertion.assertWithConfig(
 			&results.AssertionResult{Index: idx},
+			cfg,
 		)
 
 		if result.Skipped {
@@ -798,7 +820,7 @@ func (t *TestJob) determineRenderSuccess() {
 }
 
 // add prefix to Assertion.Template
-func (t *TestJob) polishAssertionsTemplate(targetChartName string, outputOfFiles map[string]string) {
+func (t *TestJob) polishAssertionsTemplate(targetChartName string, outputOfFiles map[string]string, config TestConfig) {
 	if t.chartRoute == "" {
 		t.chartRoute = targetChartName
 	}
@@ -809,7 +831,7 @@ func (t *TestJob) polishAssertionsTemplate(targetChartName string, outputOfFiles
 		}
 
 		t.updateAssertionDocumentFilters(assertion)
-		templatesToAssert, prefixedChartsNameFiles := t.determineTemplatesToAssert(assertion, outputOfFiles)
+		templatesToAssert, prefixedChartsNameFiles := t.determineTemplatesToAssert(assertion, outputOfFiles, config)
 		assertion.defaultTemplates = t.prefixTemplatesToAssert(templatesToAssert, prefixedChartsNameFiles)
 	}
 }
@@ -823,7 +845,7 @@ func (t *TestJob) updateAssertionDocumentFilters(assertion *Assertion) {
 	}
 }
 
-func (t *TestJob) determineTemplatesToAssert(assertion *Assertion, outputOfFiles map[string]string) ([]string, bool) {
+func (t *TestJob) determineTemplatesToAssert(assertion *Assertion, outputOfFiles map[string]string, config TestConfig) ([]string, bool) {
 	if assertion.Template != "" {
 		return []string{assertion.Template}, false
 	}
@@ -833,13 +855,13 @@ func (t *TestJob) determineTemplatesToAssert(assertion *Assertion, outputOfFiles
 	}
 
 	if t.Template == "" {
-		return t.resolveDefaultTemplatesToAssert(outputOfFiles)
+		return t.resolveDefaultTemplatesToAssert(outputOfFiles, config)
 	}
 
 	return []string{t.Template}, false
 }
 
-func (t *TestJob) resolveDefaultTemplatesToAssert(outputOfFiles map[string]string) ([]string, bool) {
+func (t *TestJob) resolveDefaultTemplatesToAssert(outputOfFiles map[string]string, config TestConfig) ([]string, bool) {
 	defaultTemplatesPath := make([]string, 0)
 	resetAsserts := false
 
@@ -855,8 +877,8 @@ func (t *TestJob) resolveDefaultTemplatesToAssert(outputOfFiles map[string]strin
 			defaultTemplatesPath = append(defaultTemplatesPath, template)
 		}
 		// Include CRD files when includeCrds is enabled
-		if t.configOrDefault().includeCrds {
-			for _, crd := range t.configOrDefault().targetChart.CRDObjects() {
+		if config.includeCrds {
+			for _, crd := range config.targetChart.CRDObjects() {
 				defaultTemplatesPath = append(defaultTemplatesPath, filepath.ToSlash(crd.Filename))
 			}
 		}

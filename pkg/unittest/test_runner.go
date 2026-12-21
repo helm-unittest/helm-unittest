@@ -592,7 +592,7 @@ func (tr *TestRunner) runV4SuitesOfChartSequential(suites []*TestSuite, chart *v
 // to call concurrently for groups that do not share a snapshot file.
 func (tr *TestRunner) runSuiteGroup(group *suiteGroup, chart *v2chart.Chart) []suiteRunResult {
 	groupResults, snapshotCache := tr.runSuiteGroupUnstored(group, chart, nil, nil)
-	storeGroupSnapshots(group, groupResults, snapshotCache)
+	storeGroupSnapshots(group.snapshotFileUrl, groupResults, snapshotCache)
 	return groupResults
 }
 
@@ -639,14 +639,14 @@ func (tr *TestRunner) runSuiteGroupUnstored(group *suiteGroup, chart *v2chart.Ch
 
 // storeGroupSnapshots stores the snapshot cache of a group, if any, and reports a
 // store error as an extra result of the group's last suite.
-func storeGroupSnapshots(group *suiteGroup, groupResults []suiteRunResult, snapshotCache *snapshot.Cache) {
+func storeGroupSnapshots(snapshotFileURL string, groupResults []suiteRunResult, snapshotCache *snapshot.Cache) {
 	if snapshotCache == nil {
 		return
 	}
 	if _, storeErr := snapshotCache.StoreToFileIfNeeded(); storeErr != nil {
 		last := &groupResults[len(groupResults)-1]
 		last.toPrint = append(last.toPrint, &results.TestSuiteResult{
-			FilePath:  group.snapshotFileUrl,
+			FilePath:  snapshotFileURL,
 			ExecError: storeErr,
 		})
 	}
@@ -741,22 +741,30 @@ func (tr *TestRunner) runV4SuiteGroupsParallel(groups []*suiteGroup, chart *v2ch
 	}
 
 	// Results land in disjoint, preallocated slots so no locking is needed.
-	groupResults := make([][]suiteRunResult, len(groups))
-	pendingStores := make([]*snapshot.Cache, len(groups))
-	done := make([]chan struct{}, len(groups))
+	groupCount := len(groups)
+	groupResults := make([][]suiteRunResult, groupCount)
+	pendingStores := make([]*snapshot.Cache, groupCount)
+	snapshotFileURLs := make([]string, groupCount)
+	done := make([]chan struct{}, groupCount)
 	for i := range done {
 		done[i] = make(chan struct{})
 	}
 
 	// Index of the lowest group whose primary result requested a failfast stop.
 	var firstFailedGroup atomic.Int64
-	firstFailedGroup.Store(int64(len(groups)))
+	firstFailedGroup.Store(int64(groupCount))
 	semaphore := make(chan struct{}, groupLimit)
 	var wg sync.WaitGroup
 
 	for i, group := range groups {
+		// Transfer ownership of the suites to the worker. The runner only needs the
+		// snapshot file URL after dispatch, so clear its references to completed
+		// suites instead of keeping every suite reachable for the whole run.
+		snapshotFileURLs[i] = group.snapshotFileUrl
+		suites := group.suites
+		group.suites = nil
 		wg.Add(1)
-		go func(idx int, g *suiteGroup) {
+		go func(idx int, snapshotFileURL string, suites []*TestSuite) {
 			defer wg.Done()
 			defer close(done[idx])
 			defer func() { <-semaphore }()
@@ -771,11 +779,12 @@ func (tr *TestRunner) runV4SuiteGroupsParallel(groups []*suiteGroup, chart *v2ch
 				return
 			}
 
+			workerGroup := &suiteGroup{snapshotFileUrl: snapshotFileURL, suites: suites}
 			var out []suiteRunResult
 			if casePool != nil {
-				out, pendingStores[idx] = tr.runSuiteGroupUnstored(g, chart, casePool, stopped)
+				out, pendingStores[idx] = tr.runSuiteGroupUnstored(workerGroup, chart, casePool, stopped)
 			} else {
-				out = tr.runSuiteGroup(g, chart)
+				out = tr.runSuiteGroup(workerGroup, chart)
 			}
 			for _, suiteResult := range out {
 				// Trigger failfast only on the primary result, matching the
@@ -786,16 +795,19 @@ func (tr *TestRunner) runV4SuiteGroupsParallel(groups []*suiteGroup, chart *v2ch
 				}
 			}
 			groupResults[idx] = out
-		}(i, group)
+		}(i, snapshotFileURLs[i], suites)
 	}
+	// Drop the group pointers from the caller's slice as well. Workers now own the
+	// suites, and snapshotFileURLs carries everything needed for storing/reporting.
+	clear(groups)
 
 	// Stream output deterministically: wait on each group in order, then print.
 	stopOnFailfast := casePool != nil && tr.Failfast
 	chartPassed := true
 printing:
-	for i := range groups {
+	for i := 0; i < groupCount; i++ {
 		<-done[i]
-		storeGroupSnapshots(groups[i], groupResults[i], pendingStores[i])
+		storeGroupSnapshots(snapshotFileURLs[i], groupResults[i], pendingStores[i])
 		for _, suiteResult := range groupResults[i] {
 			for _, result := range suiteResult.toPrint {
 				chartPassed = chartPassed && result.Passed
@@ -809,6 +821,9 @@ printing:
 				break printing
 			}
 		}
+		// The stored cache and printed group results are no longer needed.
+		pendingStores[i] = nil
+		groupResults[i] = nil
 	}
 
 	wg.Wait()
