@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path"
+	"path/filepath"
 	"testing"
 	"time"
 
@@ -14,6 +15,8 @@ import (
 	"github.com/helm-unittest/helm-unittest/pkg/unittest/snapshot"
 	log "github.com/sirupsen/logrus"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+	v2chart "helm.sh/helm/v4/pkg/chart/v2"
 	v2loader "helm.sh/helm/v4/pkg/chart/v2/loader"
 )
 
@@ -1969,4 +1972,101 @@ tests:
 			}
 		})
 	}
+}
+
+func TestJobExcludeTemplates(t *testing.T) {
+	const suite = `
+suite: job template exclusions
+templates: %s
+excludeTemplates: [configmap.yaml]
+tests:
+  - it: excludes templates by pattern in addition to the suite exclusions
+    excludeTemplates: ["templates/servicea*.yaml"]
+    asserts:
+      - isKind: {of: Service}
+  - it: excludes templates by name from the job's assertion defaults
+    templates: [service.yaml, serviceaccount.yaml]
+    excludeTemplates: [service.yaml]
+    asserts:
+      - isKind: {of: ServiceAccount}
+  - it: retains both templates in a sibling job
+    asserts:
+      - isKind: {of: Service}
+        template: service.yaml
+      - isKind: {of: ServiceAccount}
+        template: serviceaccount.yaml
+  - it: keeps a missing default template visible
+    templates: [missing.yaml, serviceaccount.yaml]
+    excludeTemplates: [serviceaccount.yaml]
+    asserts:
+      - isKind: {of: Service}
+  - it: keeps an explicitly named assertion target visible
+    excludeTemplates: [service.yaml]
+    asserts:
+      - isKind: {of: Service}
+        template: service.yaml
+`
+	for _, test := range []struct {
+		name      string
+		templates string
+	}{
+		{"literal includes", "[configmap.yaml, service.yaml, serviceaccount.yaml]"},
+		{"glob includes", `[configmap.yaml, service.yaml, "servicea*.yaml"]`},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			chart, err := v2loader.Load(testV4BasicChart)
+			require.NoError(t, err)
+			suiteFile := filepath.Join(t.TempDir(), "exclude_templates_test.yaml")
+			require.NoError(t, os.WriteFile(suiteFile, []byte(fmt.Sprintf(suite, test.templates)), 0600))
+			suites, err := ParseTestSuiteFile(suiteFile, chart.Name(), true, nil)
+			require.NoError(t, err)
+			require.Len(t, suites, 1)
+
+			result := suites[0].RunV4(chart, &snapshot.Cache{}, false, "", &results.TestSuiteResult{})
+			require.Len(t, result.TestsResult, 5)
+			for _, job := range result.TestsResult[:3] {
+				for _, assertion := range job.AssertsResult {
+					assert.True(t, assertion.Passed, "%s: %v", job.DisplayName, assertion.FailInfo)
+				}
+				assert.True(t, job.Passed, "%s: %v", job.DisplayName, job.ExecError)
+			}
+			for idx, template := range []string{"missing.yaml", "service.yaml"} {
+				job := result.TestsResult[idx+3]
+				assert.False(t, job.Passed, job.DisplayName)
+				require.Len(t, job.AssertsResult, 1)
+				assert.Contains(t, job.AssertsResult[0].FailInfo,
+					fmt.Sprintf("\ttemplate \"basic/templates/%s\" not exists or not selected in test suite", template))
+			}
+		})
+	}
+}
+
+func TestJobExcludeTemplatesPreservesSubchartCRD(t *testing.T) {
+	const suite = `
+suite: subchart CRD with job template exclusions
+includeCrds: true
+tests:
+  - it: tests a static CRD even when ordinary templates are excluded
+    template: charts/with-crds/crds/myresource-crd.yaml
+    excludeTemplates: ["**"]
+    asserts:
+      - isKind: {of: CustomResourceDefinition}
+`
+	child, err := v2loader.Load("../../test/data/v3/with-crds")
+	require.NoError(t, err)
+	chart := &v2chart.Chart{Metadata: &v2chart.Metadata{APIVersion: "v2", Name: "parent", Version: "1.0.0"}}
+	chart.SetDependencies(child)
+
+	suiteFile := filepath.Join(t.TempDir(), "exclude_templates_test.yaml")
+	require.NoError(t, os.WriteFile(suiteFile, []byte(suite), 0600))
+	suites, err := ParseTestSuiteFile(suiteFile, chart.Name(), true, nil)
+	require.NoError(t, err)
+	require.Len(t, suites, 1)
+
+	result := suites[0].RunV4(chart, &snapshot.Cache{}, false, "", &results.TestSuiteResult{})
+	require.Len(t, result.TestsResult, 1)
+	job := result.TestsResult[0]
+	require.NoError(t, job.ExecError)
+	require.Len(t, job.AssertsResult, 1)
+	assert.True(t, job.Passed, "%v", job.AssertsResult[0].FailInfo)
 }

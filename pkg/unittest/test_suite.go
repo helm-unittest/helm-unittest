@@ -326,9 +326,7 @@ func (s *TestSuite) polishTestJobsPathInfo() {
 				test.defaultTemplatesToAssert = s.Templates
 			}
 
-			if len(s.ExcludeTemplates) > 0 {
-				test.defaultTemplatesToSkip = s.ExcludeTemplates
-			}
+			test.suiteExcludeTemplates = s.ExcludeTemplates
 		}
 	}
 }
