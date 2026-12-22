@@ -205,12 +205,7 @@ func filterV2Templates(chartRoute, currentRoute string, templateToAssert []strin
 	filteredV2Template = slices.DeleteFunc(filteredV2Template, func(template *chartcommon.File) bool {
 		foundV2TemplateName := filepath.ToSlash(filepath.Join(currentRoute, template.Name))
 
-		return slices.ContainsFunc(templatesToSkip, func(fileName string) bool {
-			selectedV2TemplateNamePattern := getTemplateFileNamePattern(filepath.ToSlash(filepath.Join(chartRoute, getTemplateFileName(fileName))))
-
-			ok, _ := regexp.MatchString(selectedV2TemplateNamePattern, foundV2TemplateName)
-			return ok
-		})
+		return matchesTemplateExclusion(chartRoute, foundV2TemplateName, templatesToSkip)
 	})
 
 	// add partial templates
@@ -221,4 +216,12 @@ func filterV2Templates(chartRoute, currentRoute string, templateToAssert []strin
 	}
 
 	return filteredV2Template
+}
+
+func matchesTemplateExclusion(chartRoute, templatePath string, exclusions []string) bool {
+	return slices.ContainsFunc(exclusions, func(exclusion string) bool {
+		pattern := getTemplateFileNamePattern(filepath.ToSlash(filepath.Join(chartRoute, getTemplateFileName(exclusion))))
+		matched, _ := regexp.MatchString(pattern, templatePath)
+		return matched
+	})
 }

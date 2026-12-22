@@ -87,6 +87,9 @@
           "templates": {
             "$ref": "#/definitions/templates"
           },
+          "excludeTemplates": {
+            "$ref": "#/definitions/excludeTemplates"
+          },
           "documentIndex": {
             "$ref": "#/definitions/documentIndex"
           },
@@ -1662,8 +1665,8 @@
     },
     "excludeTemplates": {
       "type": "array",
-      "description": "The template files which should be excluded from the scope of this test suite. Using wildcards it is possible to exclude multiple templates without listing them one-by-one.",
-      "markdownDescription": "**excludeTemplates** (array<string>) _optional_\n\nThe template files which should be excluded from the scope of this test suite. Using wildcards it is possible to exclude multiple templates without listing them one-by-one.",
+      "description": "Template files or wildcard patterns to exclude. At test job scope these exclusions are added to the suite exclusions.",
+      "markdownDescription": "**excludeTemplates** (array<string>) _optional_\n\nTemplate files or wildcard patterns to exclude. At test job scope these exclusions are added to the suite exclusions.",
       "items": {
         "type": "string"
       }

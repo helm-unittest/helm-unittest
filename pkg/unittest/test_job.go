@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -221,7 +222,8 @@ type TestJob struct {
 	Set              map[string]any
 	Template         string
 	Templates        []string
-	DocumentIndex    *int `yaml:"documentIndex"`
+	ExcludeTemplates []string `yaml:"excludeTemplates"`
+	DocumentIndex    *int     `yaml:"documentIndex"`
 	DocumentIndices  map[string][]int
 	DocumentSelector *valueutils.DocumentSelector `yaml:"documentSelector"`
 	Release          struct {
@@ -252,8 +254,8 @@ type TestJob struct {
 	definitionFile string
 	// list of templates assertion should assert if not specified
 	defaultTemplatesToAssert []string
-	// list of templates assertion should skip assert
-	defaultTemplatesToSkip []string
+	// template exclusions inherited from the test suite
+	suiteExcludeTemplates []string
 	// requireSuccess
 	requireRenderSuccess bool
 	config               TestConfig
@@ -418,7 +420,8 @@ func (t *TestJob) prepareRender(userValues []byte, chart *v2chart.Chart) (chartc
 	}
 
 	t.ModifyChartMetadata(chart)
-	filtered := CopyV2Chart(t.chartRoute, chart.Name(), t.defaultTemplatesToAssert, t.defaultTemplatesToSkip, chart)
+	excludedTemplates := slices.Concat(t.suiteExcludeTemplates, t.ExcludeTemplates)
+	filtered := CopyV2Chart(t.chartRoute, chart.Name(), t.defaultTemplatesToAssert, excludedTemplates, chart)
 	return vals, filtered, nil
 }
 
@@ -803,6 +806,14 @@ func (t *TestJob) polishAssertionsTemplate(targetChartName string, outputOfFiles
 		t.chartRoute = targetChartName
 	}
 
+	excludedTemplates := slices.Concat(t.suiteExcludeTemplates, t.ExcludeTemplates)
+	staticCRDs := make(map[string]struct{})
+	if len(excludedTemplates) > 0 {
+		for _, crd := range t.configOrDefault().targetChart.CRDObjects() {
+			staticCRDs[filepath.ToSlash(crd.Filename)] = struct{}{}
+		}
+	}
+
 	for _, assertion := range t.Assertions {
 		if assertion == nil {
 			continue
@@ -811,6 +822,14 @@ func (t *TestJob) polishAssertionsTemplate(targetChartName string, outputOfFiles
 		t.updateAssertionDocumentFilters(assertion)
 		templatesToAssert, prefixedChartsNameFiles := t.determineTemplatesToAssert(assertion, outputOfFiles)
 		assertion.defaultTemplates = t.prefixTemplatesToAssert(templatesToAssert, prefixedChartsNameFiles)
+		// Wildcard defaults come from the filtered render output. For named defaults,
+		// remove only excluded templates so missing files can still be reported.
+		if len(excludedTemplates) > 0 && assertion.Template == "" && !prefixedChartsNameFiles {
+			assertion.defaultTemplates = slices.DeleteFunc(assertion.defaultTemplates, func(name string) bool {
+				_, isStaticCRD := staticCRDs[name]
+				return !isStaticCRD && matchesTemplateExclusion(t.chartRoute, name, excludedTemplates)
+			})
+		}
 	}
 }
 
