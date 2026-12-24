@@ -216,6 +216,34 @@ func TestEqualOrLessValidatorWhenTypesDoNotMatch(t *testing.T) {
 	}, diff)
 }
 
+func TestEqualOrLessValidatorWhenLaterTypeDoesNotMatch(t *testing.T) {
+	manifest := makeManifest(`
+containers:
+  - cpu: 500m
+  - cpu: 4
+`)
+
+	for _, negative := range []bool{false, true} {
+		value := "1"
+		if negative {
+			value = "100m"
+		}
+		v := EqualOrLessValidator{Path: "containers[*].cpu", Value: value}
+		pass, diff := v.Validate(&ValidateContext{
+			Docs:     []common.K8sManifest{manifest},
+			Negative: negative,
+		})
+
+		assert.False(t, pass)
+		assert.Equal(t, []string{
+			"DocumentIndex:\t0",
+			"ValuesIndex:\t1",
+			"Error:",
+			"\tactual 'int' and expected 'string' types do not match",
+		}, diff)
+	}
+}
+
 func TestEqualOrLessValidatorWhenFailFast(t *testing.T) {
 	var actual = `
 a:

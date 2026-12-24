@@ -50,6 +50,7 @@ func (ledv LengthEqualDocumentsValidator) singleValidateCounts(manifest common.K
 		if !ok && ledv.Count == nil {
 			actualErrors := splitInfof(errorFormat, manifestIndex, actualIndex, fmt.Sprintf("%s is not array", path))
 			manifestErrors = append(manifestErrors, actualErrors...)
+			manifestSuccess = false
 			continue
 		}
 		arrayLength = len(actualArray)

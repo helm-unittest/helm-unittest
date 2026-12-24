@@ -545,3 +545,23 @@ data:
 	assert.Contains(t, strings.Join(diff, "\n"),
 		`unable to parse path 'data["config.json"]' as json`)
 }
+
+func TestLengthEqualDocumentsValidatorLaterValueIsNotArray(t *testing.T) {
+	manifest := makeManifest(`
+rules:
+  - hosts: [a, b]
+  - hosts: c
+ports: [1, 2]
+`)
+
+	validator := LengthEqualDocumentsValidator{Paths: []string{"rules[*].hosts", "ports"}}
+	pass, diff := validator.Validate(&ValidateContext{Docs: []common.K8sManifest{manifest}})
+
+	assert.False(t, pass)
+	assert.Equal(t, []string{
+		"DocumentIndex:\t0",
+		"ValuesIndex:\t1",
+		"Error:",
+		"\trules[*].hosts is not array",
+	}, diff)
+}
