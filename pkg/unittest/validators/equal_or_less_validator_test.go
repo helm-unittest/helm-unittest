@@ -138,6 +138,23 @@ func TestEqualOrLessValidatorFail(t *testing.T) {
 	}
 }
 
+func TestEqualOrLessValidatorNegativeFail(t *testing.T) {
+	v := EqualOrLessValidator{Path: "value", Value: 3}
+	pass, diff := v.Validate(&ValidateContext{
+		Docs:     []common.K8sManifest{makeManifest("value: 2")},
+		Negative: true,
+	})
+
+	assert.False(t, pass)
+	assert.Equal(t, []string{
+		"DocumentIndex:\t0",
+		"ValuesIndex:\t0",
+		"Path:\tvalue",
+		"Expected NOT to be less then or equal to, got:",
+		"\tthe actual '2' is less or equal to the expected '3'",
+	}, diff)
+}
+
 func TestEqualOrLessValidatorWhenUnkownPath(t *testing.T) {
 	var actual = `
 spec:

@@ -41,6 +41,11 @@ func (o operatorValidator) compareValues(expected, actual any, comparisonType st
 	actStr := fmt.Sprintf("%v", actual)
 	result := false
 
+	outcome := comparisonType
+	if negative {
+		outcome = "not " + comparisonType
+	}
+
 	switch exp := expected.(type) {
 	case string:
 		// Try Kubernetes resource quantity parsing first (e.g., "50m", "256Mi", "1Gi")
@@ -51,7 +56,7 @@ func (o operatorValidator) compareValues(expected, actual any, comparisonType st
 					if result {
 						return true, nil
 					}
-					return false, []string{fmt.Sprintf("the actual '%s' is not %s or equal to the expected '%s'", actStr, comparisonType, expStr)}
+					return false, []string{fmt.Sprintf("the actual '%s' is %s or equal to the expected '%s'", actStr, outcome, expStr)}
 				}
 			}
 		}
@@ -65,7 +70,7 @@ func (o operatorValidator) compareValues(expected, actual any, comparisonType st
 	}
 
 	if !result {
-		return false, []string{fmt.Sprintf("the actual '%s' is not %s or equal to the expected '%s'", actStr, comparisonType, expStr)}
+		return false, []string{fmt.Sprintf("the actual '%s' is %s or equal to the expected '%s'", actStr, outcome, expStr)}
 	}
 
 	return true, nil
@@ -112,28 +117,28 @@ func parseK8sResourceQuantity(s string) (float64, error) {
 
 // compareResourceQuantities compares two parsed quantities
 func compareResourceQuantities(expected, actual float64, comparisonType string, negative bool) bool {
-	if (comparisonType == "greater" && actual >= expected) || (comparisonType == "less" && actual <= expected) == negative {
+	if ((comparisonType == "greater" && actual >= expected) || (comparisonType == "less" && actual <= expected)) == negative {
 		return true
 	}
 	return false
 }
 
 func (o operatorValidator) compareStringValues(expected, actual string, comparisonType string, negative bool) bool {
-	if (comparisonType == "greater" && actual >= expected) || (comparisonType == "less" && actual <= expected) == negative {
+	if ((comparisonType == "greater" && actual >= expected) || (comparisonType == "less" && actual <= expected)) == negative {
 		return true
 	}
 	return false
 }
 
 func (o operatorValidator) compareIntValues(expected, actual int, comparisonType string, negative bool) bool {
-	if (comparisonType == "greater" && actual >= expected) || (comparisonType == "less" && actual <= expected) == negative {
+	if ((comparisonType == "greater" && actual >= expected) || (comparisonType == "less" && actual <= expected)) == negative {
 		return true
 	}
 	return false
 }
 
 func (o operatorValidator) compareFloatValues(expected, actual float64, comparisonType string, negative bool) bool {
-	if (comparisonType == "greater" && actual >= expected) || (comparisonType == "less" && actual <= expected) == negative {
+	if ((comparisonType == "greater" && actual >= expected) || (comparisonType == "less" && actual <= expected)) == negative {
 		return true
 	}
 	return false
