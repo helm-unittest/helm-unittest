@@ -168,6 +168,7 @@ func (o operatorValidator) validateManifest(manifest common.K8sManifest, manifes
 		if actType != expType {
 			errorMessage := splitInfof(errorFormat, manifestIndex, actualIndex, fmt.Sprintf("actual '%s' and expected '%s' types do not match", actType, expType))
 			validateManifestErrors = append(validateManifestErrors, errorMessage...)
+			validateManifestSuccess = false
 			continue
 		}
 
