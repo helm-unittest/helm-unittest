@@ -137,6 +137,48 @@ func TestEqualOrGreaterValidatorFail(t *testing.T) {
 	}
 }
 
+func TestEqualOrGreaterValidatorNegative(t *testing.T) {
+	tests := []struct {
+		name, doc string
+		value     any
+		failInfo  string
+	}{
+		{name: "lower int", doc: "value: 2", value: 3},
+		{name: "equal int", doc: "value: 3", value: 3, failInfo: "\tthe actual '3' is greater or equal to the expected '3'"},
+		{name: "greater int", doc: "value: 5", value: 3, failInfo: "\tthe actual '5' is greater or equal to the expected '3'"},
+		{name: "lower float", doc: "value: 0.4", value: 0.5},
+		{name: "greater float", doc: "value: 0.6", value: 0.5, failInfo: "\tthe actual '0.6' is greater or equal to the expected '0.5'"},
+		{name: "lower quantity", doc: "value: 500m", value: "1"},
+		{name: "greater quantity", doc: "value: 2Gi", value: "512Mi", failInfo: "\tthe actual '2Gi' is greater or equal to the expected '512Mi'"},
+		{name: "lower string", doc: "value: abc", value: "abd"},
+		{name: "greater string", doc: "value: abe", value: "abd", failInfo: "\tthe actual 'abe' is greater or equal to the expected 'abd'"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			v := EqualOrGreaterValidator{Path: "value", Value: tt.value}
+			pass, diff := v.Validate(&ValidateContext{
+				Docs:     []common.K8sManifest{makeManifest(tt.doc)},
+				Negative: true,
+			})
+
+			if tt.failInfo == "" {
+				assert.True(t, pass)
+				assert.Empty(t, diff)
+				return
+			}
+			assert.False(t, pass)
+			assert.Equal(t, []string{
+				"DocumentIndex:\t0",
+				"ValuesIndex:\t0",
+				"Path:\tvalue",
+				"Expected NOT to be greater then or equal to, got:",
+				tt.failInfo,
+			}, diff)
+		})
+	}
+}
+
 func TestEqualOrGreaterValidatorWhenInvalidPath(t *testing.T) {
 	var actual = `
 spec:
