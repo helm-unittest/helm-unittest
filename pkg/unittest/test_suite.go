@@ -418,6 +418,7 @@ func (s *TestSuite) runV4TestJobs(
 	acc := newJobAccumulator(len(s.Tests))
 	for idx, testJob := range s.Tests {
 		jobResult := s.runV4TestJob(idx, testJob, chart, cache, nil, failFast, renderPath, tracker)
+		keepSnapshotsOfAssertionsNotRun(cache, testJob, jobResult, failFast)
 		if acc.add(idx, jobResult, testJob.Skip.Reason != "", failFast) {
 			break
 		}
@@ -477,6 +478,7 @@ func (s *TestSuite) runV4TestJobsParallel(
 			break
 		}
 		cache.Commit(outcome.recorder)
+		keepSnapshotsOfAssertionsNotRun(cache, s.Tests[idx], outcome.result, failFast)
 		if acc.add(idx, outcome.result, s.Tests[idx].Skip.Reason != "", failFast) {
 			break
 		}
@@ -616,4 +618,35 @@ func (s *TestSuite) SnapshotFileUrl() string {
 		return fmt.Sprintf("%s_%s", s.definitionFile, s.SnapshotId)
 	}
 	return s.definitionFile
+}
+
+// keepSnapshotsOfAssertionsNotRun keeps the stored snapshots of a test case that
+// --failfast stopped before its snapshot assertions ran, so they are not removed
+// from the snapshot file as vanished.
+func keepSnapshotsOfAssertionsNotRun(cache *snapshot.Cache, testJob *TestJob, jobResult *results.TestJobResult, failFast bool) {
+	if cache == nil || !snapshotAssertionsCutShort(testJob, jobResult, failFast) {
+		return
+	}
+	cache.KeepUncomparedSnapshots(testJob.Name)
+}
+
+// snapshotAssertionsCutShort reports whether --failfast stopped the assertions of a
+// failed test case while snapshot assertions were left that did not run.
+func snapshotAssertionsCutShort(testJob *TestJob, jobResult *results.TestJobResult, failFast bool) bool {
+	if !failFast || jobResult == nil || jobResult.Passed || jobResult.Skipped || len(jobResult.AssertsResult) == 0 {
+		return false
+	}
+	ran := make(map[int]bool, len(jobResult.AssertsResult))
+	for _, assertResult := range jobResult.AssertsResult {
+		ran[assertResult.Index] = true
+	}
+	for idx, assertion := range testJob.Assertions {
+		if assertion == nil || ran[idx] {
+			continue
+		}
+		if assertion.AssertType == "matchSnapshot" || assertion.AssertType == "matchSnapshotRaw" {
+			return true
+		}
+	}
+	return false
 }

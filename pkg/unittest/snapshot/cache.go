@@ -150,6 +150,22 @@ func (s *Cache) StoreToFileIfNeeded() (bool, error) {
 	return false, nil
 }
 
+// KeepUncomparedSnapshots carries the cached snapshots of test that were not compared
+// in this run over to the current snapshots. When --failfast stops a test before its
+// snapshot assertions ran, those stored snapshots were not checked, so they must not
+// be treated as vanished and removed from the snapshot file. Snapshots of the test
+// that were compared keep the result of their comparison.
+func (s *Cache) KeepUncomparedSnapshots(test string) {
+	for idx, cachedSnapshot := range s.cached[test] {
+		if currentOfTest, ok := s.current[test]; ok {
+			if _, ok := currentOfTest[idx]; ok {
+				continue
+			}
+		}
+		s.setNewSnapshot(test, idx, cachedSnapshot)
+	}
+}
+
 // UpdatedCount return snapshot count that was cached before and updated current time
 func (s *Cache) UpdatedCount() uint {
 	return s.updatedCount
