@@ -5,15 +5,12 @@ import (
 	"fmt"
 	"reflect"
 	"regexp"
+	"strings"
 
 	log "github.com/sirupsen/logrus"
 
 	"github.com/helm-unittest/helm-unittest/internal/common"
 )
-
-const metaCharactersPattern = `.*[\\.+*?()|[\]{}^$].*`
-
-var metaRegex = regexp.MustCompile(metaCharactersPattern)
 
 // FailedTemplateValidator validate whether the errorMessage equal to errorMessage
 type FailedTemplateValidator struct {
@@ -95,10 +92,13 @@ func (ftv FailedTemplateValidator) validateErrorPattern(actual any, manifestInde
 	if err != nil {
 		return false, splitInfof(errorFormat, -1, -1, err.Error())
 	}
-	if actual != nil && p.MatchString(actual.(string)) == context.Negative {
-		if metaRegex.MatchString(ftv.ErrorPattern) {
-			return handleMetaCharacters(ftv, actual, manifestIndex, actualIndex, context)
-		}
+	if actual == nil {
+		return true, []string{}
+	}
+	// The pattern can also be the literal text of the error.
+	message := actual.(string)
+	matched := p.MatchString(message) || strings.Contains(message, ftv.ErrorPattern)
+	if matched == context.Negative {
 		return false, ftv.failInfo(actual, manifestIndex, actualIndex, context.Negative)
 	}
 	return true, []string{}
@@ -112,20 +112,6 @@ func compilePattern(pattern string) (*regexp.Regexp, error) {
 		p, err = regexp.Compile(escaped)
 	}
 	return p, err
-}
-
-func handleMetaCharacters(ftv FailedTemplateValidator, actual any, manifestIndex, actualIndex int, context *ValidateContext) (bool, []string) {
-	escaped := regexp.QuoteMeta(ftv.ErrorPattern)
-	log.WithField("validator", "failed_template").Debugln("fallback to escaped regex", escaped)
-	p, err := regexp.Compile(escaped)
-	if err != nil {
-		log.WithField("validator", "failed_template").Debugln(fmt.Sprintf("failed to regexp.Compile(%s)", escaped))
-		return false, splitInfof(errorFormat, -1, -1, err.Error())
-	}
-	if p.MatchString(actual.(string)) == context.Negative {
-		return false, ftv.failInfo(actual, manifestIndex, actualIndex, context.Negative)
-	}
-	return true, []string{}
 }
 
 func (ftv FailedTemplateValidator) validateErrorMessage(actual any, manifestIndex, actualIndex int, context *ValidateContext) (bool, []string) {
