@@ -1,6 +1,7 @@
 package validators_test
 
 import (
+	"fmt"
 	"testing"
 
 	"github.com/helm-unittest/helm-unittest/internal/common"
@@ -406,4 +407,41 @@ func TestContainsDocumentValidatorFail(t *testing.T) {
 		assert.False(t, pass)
 		assert.Equal(t, test.expected, diff)
 	}
+}
+
+func TestContainsDocumentValidatorNegativeChecksEveryDocument(t *testing.T) {
+	service := makeManifest("apiVersion: v1\nkind: Service")
+	secret := makeManifest("apiVersion: v1\nkind: Secret")
+
+	for _, failFast := range []bool{false, true} {
+		for index, docs := range [][]common.K8sManifest{{secret, service}, {service, secret}} {
+			validator := ContainsDocumentValidator{Kind: "Secret", APIVersion: "v1"}
+			pass, diff := validator.Validate(&ValidateContext{
+				Docs:     docs,
+				Negative: true,
+				FailFast: failFast,
+			})
+
+			assert.False(t, pass)
+			assert.Equal(t, []string{
+				fmt.Sprintf("DocumentIndex:\t%d", index),
+				"Expected NOT to contain document:",
+				"\tKind = Secret, apiVersion = v1",
+			}, diff)
+		}
+	}
+}
+
+func TestContainsDocumentValidatorAnyWithFailFastFindsLaterDocument(t *testing.T) {
+	validator := ContainsDocumentValidator{Kind: "Secret", APIVersion: "v1", Any: true}
+	pass, diff := validator.Validate(&ValidateContext{
+		Docs: []common.K8sManifest{
+			makeManifest("apiVersion: v1\nkind: Service"),
+			makeManifest("apiVersion: v1\nkind: Secret"),
+		},
+		FailFast: true,
+	})
+
+	assert.True(t, pass)
+	assert.Empty(t, diff)
 }

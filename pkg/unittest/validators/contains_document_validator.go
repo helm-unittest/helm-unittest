@@ -119,6 +119,8 @@ func (cdv ContainsDocumentValidator) matchNamespace(manifest common.K8sManifest)
 // Validate implement Validatable
 func (cdv ContainsDocumentValidator) Validate(context *ValidateContext) (bool, []string) {
 	manifests := context.getManifests()
+	// With any, one matching document is enough. All other forms check every document.
+	oneIsEnough := cdv.Any && !context.Negative
 
 	validateSuccess := false
 	validateErrors := make([]string, 0)
@@ -131,14 +133,14 @@ func (cdv ContainsDocumentValidator) Validate(context *ValidateContext) (bool, [
 			errorMessage := cdv.failInfo(cdv.Kind, idx, -1, context.Negative)
 			validateErrors = append(validateErrors, errorMessage...)
 
-			if context.FailFast {
+			if context.FailFast && !oneIsEnough {
 				// Stop searching as we already found a failing match.
 				validateSuccess = false
 				break
 			}
 		} else {
 			manifestSuccess = true
-			if cdv.Any != context.Negative {
+			if oneIsEnough {
 				validateSuccess = true
 				validateErrors = []string{}
 				// Stop searching as we already found a successful match.
