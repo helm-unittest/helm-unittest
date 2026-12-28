@@ -566,3 +566,33 @@ func TestFailedTemplateValidator_HandleMetaCharacters_InvalidUtfSequence(t *test
 		assert.False(t, pass)
 	}
 }
+
+func TestFailedTemplateValidatorNegativeErrorPattern(t *testing.T) {
+	tests := []struct {
+		pattern string
+		pass    bool
+	}{
+		{pattern: "port [0-9]+ is", pass: false},
+		{pattern: "^port .* allowed", pass: false},
+		{pattern: "allowed (tcp)", pass: false},
+		{pattern: "port [a-z]+ is", pass: true},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.pattern, func(t *testing.T) {
+			v := FailedTemplateValidator{ErrorPattern: tt.pattern}
+			docs := &ValidateContext{
+				Docs:     []common.K8sManifest{{common.RAW: "port 80 is not allowed (tcp)"}},
+				Negative: true,
+			}
+			pass, _ := v.Validate(docs)
+			assert.Equal(t, tt.pass, pass)
+
+			pass, _ = v.Validate(&ValidateContext{
+				RenderError: errors.New("port 80 is not allowed (tcp)"),
+				Negative:    true,
+			})
+			assert.Equal(t, tt.pass, pass)
+		})
+	}
+}
