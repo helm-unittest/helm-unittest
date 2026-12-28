@@ -483,3 +483,26 @@ data:
 	pass, _ = validator.Validate(&ValidateContext{Docs: []common.K8sManifest{oneBelow}})
 	assert.False(t, pass, "one port is below the threshold, so the assertion fails")
 }
+
+func TestEqualOrGreaterValidatorQuantitySuffixes(t *testing.T) {
+	tests := []struct {
+		actual, expected string
+		pass             bool
+	}{
+		{actual: "9k", expected: "10k", pass: false},
+		{actual: "10k", expected: "9k", pass: true},
+		{actual: "1M", expected: "900k", pass: true},
+		{actual: "900u", expected: "1m", pass: false},
+		{actual: "2u", expected: "1500n", pass: true},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.actual+" and "+tt.expected, func(t *testing.T) {
+			v := EqualOrGreaterValidator{Path: "value", Value: tt.expected}
+			pass, _ := v.Validate(&ValidateContext{
+				Docs: []common.K8sManifest{makeManifest("value: " + tt.actual)},
+			})
+			assert.Equal(t, tt.pass, pass)
+		})
+	}
+}

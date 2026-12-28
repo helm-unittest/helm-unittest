@@ -83,6 +83,8 @@ func parseK8sResourceQuantity(s string) (float64, error) {
 
 	// Parse Kubernetes resource suffixes
 	multipliers := map[string]float64{
+		"n":  1e-9,
+		"u":  1e-6,
 		"m":  0.001, // millicores
 		"Ki": 1024,
 		"Mi": 1024 * 1024,
@@ -90,6 +92,7 @@ func parseK8sResourceQuantity(s string) (float64, error) {
 		"Ti": 1024 * 1024 * 1024 * 1024,
 		"Pi": 1024 * 1024 * 1024 * 1024 * 1024,
 		"Ei": 1024 * 1024 * 1024 * 1024 * 1024 * 1024,
+		"k":  1000,
 		"K":  1000,
 		"M":  1000 * 1000,
 		"G":  1000 * 1000 * 1000,
