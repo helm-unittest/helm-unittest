@@ -159,7 +159,7 @@ func TestHandleExpectKey_OkCases(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			tr := newMockTraverser()
-			state, err := handleExpectKey(tt.runes, tt.lastRune, tr)
+			state, err := handleExpectKey(tt.runes, tt.lastRune, tr, new(string))
 			assert.NoError(t, err)
 			assert.Equal(t, tt.expected, state)
 		})
@@ -184,7 +184,7 @@ func TestHandleExpectKey_ErrorCases(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			tr := newMockTraverser()
-			state, err := handleExpectKey(tt.runes, tt.lastRune, tr)
+			state, err := handleExpectKey(tt.runes, tt.lastRune, tr, new(string))
 			assert.Error(t, err)
 			assert.Equal(t, tt.errorString, err.Error())
 			assert.Equal(t, -1, state)
@@ -219,20 +219,19 @@ func TestHandleExpectEscaping_OkCases(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			bufferedMapKey = ""
+			var escapedKey string
 			tr := newMockTraverser()
-			state, err := handleExpectEscaping(tt.runes, tt.lastRune, tr)
+			state, err := handleExpectEscaping(tt.runes, tt.lastRune, tr, &escapedKey)
 			assert.NoError(t, err)
 			assert.Equal(t, tt.expected, state)
-			assert.Equal(t, tt.bufferedKey, bufferedMapKey)
+			assert.Equal(t, tt.bufferedKey, escapedKey)
 		})
 	}
 }
 
 func TestHandleExpectEscaping_InvalidToken(t *testing.T) {
 	tr := &mockTraverser{}
-	bufferedMapKey = ""
-	state, err := handleExpectEscaping([]rune("key"), 'a', tr)
+	state, err := handleExpectEscaping([]rune("key"), 'a', tr, new(string))
 	assert.Error(t, err)
 	assert.EqualError(t, err, "invalid escaping token a")
 	assert.Equal(t, -1, state)
