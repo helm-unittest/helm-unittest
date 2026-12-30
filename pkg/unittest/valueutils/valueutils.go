@@ -66,7 +66,7 @@ func BuildValueOfSetPath(val any, path string) (map[string]any, error) {
 	}
 	tr := buildTraverser{val, nil}
 	reader := bytes.NewBufferString(path)
-	if err := traverseSetPath(reader, &tr, expectKey); err != nil {
+	if err := traverseSetPath(reader, &tr, expectKey, new(string)); err != nil {
 		return nil, err
 	}
 	return tr.getBuildedData(), nil
@@ -133,10 +133,10 @@ const (
 	expectEscaping   = iota
 )
 
-// create a buffer for escapedMapKey
-var bufferedMapKey string
-
-func traverseSetPath(in io.RuneReader, traverser parseTraverser, state int) error {
+// traverseSetPath walks the path and reports each key and index to the traverser.
+// escapedKey buffers a map key in brackets, which can contain dots. It belongs to
+// a single call, because paths are parsed concurrently when tests run in parallel.
+func traverseSetPath(in io.RuneReader, traverser parseTraverser, state int, escapedKey *string) error {
 	illegal := runeSet([]rune{',', '{', '}', '='})
 	stop := runeSet([]rune{'.', '[', ']', ',', '{', '}', '='})
 	k, last, err := runesUntil(in, stop)
@@ -166,16 +166,16 @@ func traverseSetPath(in io.RuneReader, traverser parseTraverser, state int) erro
 	case expectDenotation:
 		nextState, err = handleExpectDenotation(last)
 	case expectKey:
-		nextState, err = handleExpectKey(k, last, traverser)
+		nextState, err = handleExpectKey(k, last, traverser, escapedKey)
 	case expectEscaping:
-		nextState, err = handleExpectEscaping(k, last, traverser)
+		nextState, err = handleExpectEscaping(k, last, traverser, escapedKey)
 	}
 
 	if err != nil {
 		return err
 	}
 
-	if e := traverseSetPath(in, traverser, nextState); e != nil {
+	if e := traverseSetPath(in, traverser, nextState, escapedKey); e != nil {
 		return e
 	}
 	return nil
@@ -204,14 +204,14 @@ func handleExpectDenotation(last rune) (int, error) {
 	}
 }
 
-func handleExpectKey(k []rune, last rune, traverser parseTraverser) (int, error) {
+func handleExpectKey(k []rune, last rune, traverser parseTraverser, escapedKey *string) (int, error) {
 	switch last {
 	case '.':
 		traverser.traverseMapKey(string(k))
 		return expectKey, nil
 	case '[':
 		if len(k) == 0 {
-			bufferedMapKey = ""
+			*escapedKey = ""
 			return expectEscaping, nil
 		}
 		traverser.traverseMapKey(string(k))
@@ -221,14 +221,14 @@ func handleExpectKey(k []rune, last rune, traverser parseTraverser) (int, error)
 	}
 }
 
-func handleExpectEscaping(k []rune, last rune, traverser parseTraverser) (int, error) {
+func handleExpectEscaping(k []rune, last rune, traverser parseTraverser, escapedKey *string) (int, error) {
 	switch last {
 	case '.':
-		bufferedMapKey += string(k) + "."
+		*escapedKey += string(k) + "."
 		return expectEscaping, nil
 	case ']':
-		bufferedMapKey += string(k)
-		traverser.traverseMapKey(bufferedMapKey)
+		*escapedKey += string(k)
+		traverser.traverseMapKey(*escapedKey)
 		return expectDenotation, nil
 	default:
 		return -1, fmt.Errorf("invalid escaping token %s", string(last))

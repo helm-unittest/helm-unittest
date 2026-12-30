@@ -2,6 +2,7 @@ package valueutils_test
 
 import (
 	"fmt"
+	"sync"
 	"testing"
 
 	"github.com/helm-unittest/helm-unittest/internal/common"
@@ -279,6 +280,23 @@ func TestBuildValueOfSetPath_NestedPath(t *testing.T) {
 	actual, err := BuildValueOfSetPath(data, "a.b.c")
 	assert.NoError(t, err)
 	assert.Equal(t, expected, actual)
+}
+
+func TestBuildValueOfSetPath_Concurrently(t *testing.T) {
+	var wg sync.WaitGroup
+	for worker := range 8 {
+		wg.Go(func() {
+			key := fmt.Sprintf("example.com/key.%d", worker)
+			expected := map[string]any{"annotations": map[string]any{key: "value"}}
+			for range 2000 {
+				actual, err := BuildValueOfSetPath("value", "annotations.["+key+"]")
+				if !assert.NoError(t, err) || !assert.Equal(t, expected, actual) {
+					return
+				}
+			}
+		})
+	}
+	wg.Wait()
 }
 
 func TestMatchesPattern(t *testing.T) {
